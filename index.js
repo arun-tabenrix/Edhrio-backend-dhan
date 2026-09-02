@@ -39,6 +39,8 @@ const tradeRoutes = require("./routes/tradeRoutes");
 const strategyRoutes = require("./routes/strategyRoutes");
 const { predictionRouter, startPredictionServices } = require("./controllers/predictionController");
 const { startPredictionEngine } = require("./services/prediction_engine/send_predictions");
+const { startCronScheduler: startLive5mIngestor } = require("./scripts/live_5m_candle_ingestor");
+const { startPostMarketCandleRepair } = require("./services/postMarketCandleRepairService");
 
 const app = express();
 app.use(express.static('public'));
@@ -189,6 +191,10 @@ async function bootstrap() {
         try {
           console.log("[Startup] Arming prediction scheduler...");
           startPredictionEngine();
+          console.log("[Startup] Arming live 5m candle ingestor...");
+          startLive5mIngestor();
+          console.log("[Startup] Arming post-market candle repair service...");
+          startPostMarketCandleRepair();
 
           console.log("[Startup] Loading stock master data...");
           await fetchTop200Stocks();

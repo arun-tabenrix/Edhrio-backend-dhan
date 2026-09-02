@@ -341,7 +341,7 @@ router.all("/predict-ondemand", async (req, res) => {
                       close: parseFloat(candle[4]),
                       volume: parseInt(candle[5], 10),
                     };
-                    if (!Number.isFinite(newRow.volume) || newRow.volume <= 1) {
+                    if (!Number.isFinite(newRow.volume) || newRow.volume < 0) {
                       continue;
                     }
                     rawData.push(newRow);
@@ -855,7 +855,7 @@ async function startBackgroundGapFiller() {
                             close: parseFloat(candle[4]),
                             volume: parseInt(candle[5], 10),
                           };
-                          if (!Number.isFinite(newRow.volume) || newRow.volume <= 1) {
+                          if (!Number.isFinite(newRow.volume) || newRow.volume < 0) {
                             continue;
                           }
                           const csvLine = `${candleDtStr},${newRow.open},${newRow.high},${newRow.low},${newRow.close},${newRow.volume},0,0,0,0,0\n`;

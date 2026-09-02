@@ -153,7 +153,7 @@ function upsertCandle(symbol, open, high, low, close, volume, timestampStr) {
     try {
       if (isPoolClosed) return resolve();
       const numericVolume = Number(volume);
-      if (!Number.isFinite(numericVolume) || numericVolume <= 1) {
+      if (!Number.isFinite(numericVolume) || numericVolume < 0) {
         console.warn(`[DB] Skipping ${symbol} candle at ${timestampStr}: placeholder/non-market volume=${volume}`);
         return resolve(null);
       }

@@ -191,7 +191,7 @@ async function fillGapForSymbol(symbol, rawData, toDateStr) {
                     close: parseFloat(candle[4]),
                     volume: parseInt(candle[5], 10),
                 };
-                if (!Number.isFinite(newRow.volume) || newRow.volume <= 1) {
+                if (!Number.isFinite(newRow.volume) || newRow.volume < 0) {
                     continue;
                 }
                 if (!isPredictionTradingCandle(newRow, toDateStr)) {

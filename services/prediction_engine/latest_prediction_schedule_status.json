@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-09-02T04:42:57.862Z",
+  "updated_at": "2026-09-02T11:50:32.408Z",
   "timezone": "Asia/Kolkata",
   "status": "scheduled",
   "phase": "waiting_for_schedule",
@@ -19,7 +19,7 @@
   "lock_deadline_time": "09:23",
   "lock_deadline_ist": "2026-09-03 09:23:00",
   "due_now": false,
-  "now_ist": "2026-09-02 10:12:57",
+  "now_ist": "2026-09-02 17:20:32",
   "emitted": false,
   "emit_suppressed_reason": "waiting_for_schedule_status"
 }

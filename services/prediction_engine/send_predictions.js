@@ -896,7 +896,7 @@ function normalizeDbTick(row, source, dateStr, fetchTimeMs) {
     !Number.isFinite(tick.low) ||
     !Number.isFinite(tick.close) ||
     !Number.isFinite(tick.volume) ||
-    tick.volume <= 1
+    tick.volume < 0
   ) {
     return null;
   }
@@ -927,7 +927,7 @@ function normalizeLiveTick(symbol, candle, dateStr, fetchTimeMs) {
     !Number.isFinite(tick.low) ||
     !Number.isFinite(tick.close) ||
     !Number.isFinite(tick.volume) ||
-    tick.volume <= 1
+    tick.volume < 0
   ) {
     return null;
   }

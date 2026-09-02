@@ -142,7 +142,7 @@ async function fetchAndInsertLive5mCandle(isManual = false, fetchFullDay = false
                 // Ingest matching candle(s)
                 for (const row of response.data) {
                     const tickTimeStr = isoToISTString(row[0]);
-                    
+
                     // Filter: Match specific target candle OR take all candles if fetchFullDay is true
                     if (fetchFullDay || tickTimeStr === targetDatetimeStr) {
                         const open = parseFloat(row[1]);
