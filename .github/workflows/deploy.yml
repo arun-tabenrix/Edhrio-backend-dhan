@@ -1,0 +1,43 @@
+name: Deploy Node.js Backend to AWS EC2
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v3
+
+      - name: Deploy via SSH to EC2
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          port: 22
+          script_stop: true
+          script: |
+            cd /web_node_compute/klypto-share-marketing-backend
+            PREDICTION_ENV_KEYS='^(PREDICTION_TEST_RUN_DATE|PREDICTION_TEST_RUN_HOUR|PREDICTION_TEST_RUN_MINUTE|PREDICTION_TEST_RUN_GRACE_MS|PREDICTION_RUN_HOUR|PREDICTION_RUN_MINUTE|TZ)='
+            # git reset --hard
+            git fetch origin main
+            rm -f services/prediction_engine/last_calculated_date.txt
+            rm -f "services/prediction_engine/prediction logs/"*
+            # git pull origin main
+            git reset --hard origin/main
+
+            cat > .env <<'KLYPTO_ENV_FILE'
+            ${{ secrets.ENV_FILE }}
+            KLYPTO_ENV_FILE
+            if ! grep -q "^TZ=" .env; then
+              printf "\nTZ=Asia/Kolkata\n" >> .env
+            fi
+            echo "[Deploy] Prediction env schedule after .env restore:"
+            grep -E "$PREDICTION_ENV_KEYS" .env || true
+            node -e "const fs=require('fs');const env={};for(const line of fs.readFileSync('.env','utf8').split(/\r?\n/)){if(!line||line.trim().startsWith('#')||!line.includes('='))continue;const i=line.indexOf('=');env[line.slice(0,i)]=line.slice(i+1);}const d=env.PREDICTION_TEST_RUN_DATE||'missing';const h=env.PREDICTION_TEST_RUN_HOUR||'missing';const m=env.PREDICTION_TEST_RUN_MINUTE||'missing';const tz=env.TZ||'missing';console.log('[Deploy] Prediction safe schedule: testDate '+d+', testTime '+h+'h'+m+'m IST, timezone '+tz);"
+            npm install --production
+            pm2 restart klypto-share-marketing-backend --update-env

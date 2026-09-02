@@ -1,0 +1,23 @@
+{
+  "ext": "js,json",
+  "ignore": [
+    ".git/**",
+    "node_modules/**",
+    "data/**",
+    "vikas/**",
+    "scripts/**",
+    "scratch/**",
+    "signal/**",
+    "cache/**",
+    "historical_csv/**",
+    "angel_token.json",
+    "*.log",
+    "**/*.log",
+    "services/prediction_engine/prediction logs/**",
+    "services/prediction_engine/last_calculated_date.txt",
+    "services/prediction_engine/last_prediction_run_date.txt",
+    "services/prediction_engine/latest_prediction_status.json",
+    "services/prediction_engine/latest_prediction_schedule_status.json",
+    "services/prediction_engine/latest_prediction_results.json"
+  ]
+}
