@@ -18,7 +18,7 @@ async function main() {
             low,
             close,
             volume
-        FROM "Candles"
+        FROM candles
         WHERE exchange = 'NSE'
           AND interval = 'FIVE_MINUTE'
           AND volume > 1

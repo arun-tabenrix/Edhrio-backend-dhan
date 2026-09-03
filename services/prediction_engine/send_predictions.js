@@ -346,11 +346,11 @@ function getRuntimeTestScheduleForDate(dateStr) {
       runId: config.runId,
       target: isValidHourMinute(config.targetHour, config.targetMinute)
         ? {
-            hour: config.targetHour,
-            minute: config.targetMinute,
-            source: "runtime_api_target",
-            is_test_target_override: true,
-          }
+          hour: config.targetHour,
+          minute: config.targetMinute,
+          source: "runtime_api_target",
+          is_test_target_override: true,
+        }
         : null,
     };
   }
@@ -995,7 +995,7 @@ async function fetchTicksFromCandlesTable(pool, symbols, dateStr) {
     const res = await pool.query(
       `
         SELECT symbol, "timestamp", open, high, low, close, volume
-        FROM "Candles"
+        FROM candles
         WHERE symbol = ANY($1)
           AND exchange = 'NSE'
           AND interval = 'FIVE_MINUTE'
@@ -1080,7 +1080,7 @@ async function fetchDbTicksForSymbols(pool, symbols, dateStr) {
     fetchTicksFromCandles5mTable,
     fetchTicksFromHistoricalCandlesTable,
     fetchTicksFromCandlesTable,
-    
+
   ];
 
   for (const fetchFromSource of sources) {
@@ -2778,7 +2778,7 @@ async function runDailyPredictionCycle(triggerSource = "scheduler") {
     let io = null;
     try {
       io = getIO();
-    } catch (_) {}
+    } catch (_) { }
     emitPredictionStatus(io, {
       status: "error",
       phase: "failed",

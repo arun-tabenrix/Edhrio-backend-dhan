@@ -133,6 +133,40 @@ async function getCandleData({ exchange, symboltoken, interval, fromdate, todate
 
         return { status: false, message: "No data from Dhan", data: [] };
     } catch (error) {
+        if (error.response && error.response.status === 429) {
+            // Sleep 350ms and retry once silently
+            await new Promise(resolve => setTimeout(resolve, 350));
+            try {
+                const retryRes = await axios.post(endpoint, payload, {
+                    headers: {
+                        "access-token": access_token,
+                        "client-id": client_id,
+                        "Content-Type": "application/json"
+                    },
+                    timeout: 25000
+                });
+                if (retryRes.data && (Array.isArray(retryRes.data) || retryRes.data.start_Time)) {
+                    if (Array.isArray(retryRes.data)) {
+                        return { status: true, message: "SUCCESS", data: retryRes.data };
+                    }
+                    const dataList = [];
+                    const len = retryRes.data.start_Time ? retryRes.data.start_Time.length : 0;
+                    for (let i = 0; i < len; i++) {
+                        dataList.push([
+                            retryRes.data.start_Time[i],
+                            retryRes.data.open[i],
+                            retryRes.data.high[i],
+                            retryRes.data.low[i],
+                            retryRes.data.close[i],
+                            retryRes.data.volume[i]
+                        ]);
+                    }
+                    return { status: true, message: "SUCCESS", data: dataList };
+                }
+            } catch (retryErr) {
+                return { status: false, message: "Rate limit backoff", data: null };
+            }
+        }
         console.error(`[Dhan smartApi] getCandleData failed for ${targetSymbol || symboltoken}:`, error.message);
         return { status: false, message: error.message, data: null };
     }
@@ -204,6 +238,62 @@ async function marketData(params) {
 
         return { status: true, message: "SUCCESS", data: { fetched } };
     } catch (error) {
+        if (error.response && error.response.status === 429) {
+            // Rate limit hit: sleep 500ms and retry once silently
+            await new Promise(resolve => setTimeout(resolve, 500));
+            try {
+                const retryRes = await axios.post(endpoint, payload, {
+                    headers: {
+                        "access-token": access_token,
+                        "client-id": client_id,
+                        "Content-Type": "application/json"
+                    },
+                    timeout: 25000
+                });
+                const fetched = [];
+                if (retryRes.data && retryRes.data.data) {
+                    for (const [segmentKey, instruments] of Object.entries(retryRes.data.data)) {
+                        let exchange = "NSE";
+                        if (segmentKey === "NSE_EQ") exchange = "NSE";
+                        else if (segmentKey === "NSE_FNO") exchange = "NFO";
+                        else if (segmentKey === "BSE_EQ") exchange = "BSE";
+                        else if (segmentKey === "MCX_COMM") exchange = "MCX";
+
+                        for (const [securityId, quote] of Object.entries(instruments)) {
+                            const sym = store.tokenToName[securityId] || securityId;
+                            fetched.push({
+                                symbolToken: securityId,
+                                token: securityId,
+                                tradingSymbol: sym,
+                                exchange: exchange,
+                                ltp: quote.last_price || 0,
+                                close: quote.close || quote.ohlc?.close || quote.last_price || 0,
+                                open: quote.open || quote.ohlc?.open || quote.last_price || 0,
+                                high: quote.high || quote.ohlc?.high || quote.last_price || 0,
+                                low: quote.low || quote.ohlc?.low || quote.last_price || 0,
+                                volume: quote.volume || quote.volume_traded || 0,
+                                depth: {
+                                    buy: (quote.market_depth?.buy || []).map(b => ({
+                                        price: b.price,
+                                        quantity: b.quantity,
+                                        orders: b.orders || 1
+                                    })),
+                                    sell: (quote.market_depth?.sell || []).map(s => ({
+                                        price: s.price,
+                                        quantity: s.quantity,
+                                        orders: s.orders || 1
+                                    }))
+                                }
+                            });
+                        }
+                    }
+                }
+                return { status: true, message: "SUCCESS", data: { fetched } };
+            } catch (retryErr) {
+                // Return silently without log spam on rate limit
+                return { status: false, message: "Rate limit backoff active", data: { fetched: [] } };
+            }
+        }
         console.error(`[Dhan smartApi] marketData failed:`, error.message);
         return { status: false, message: error.message, data: { fetched: [] } };
     }

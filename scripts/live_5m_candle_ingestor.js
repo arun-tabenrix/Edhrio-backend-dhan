@@ -152,6 +152,7 @@ async function fetchAndInsertLive5mCandle(isManual = false, fetchFullDay = false
                         const volume = Math.abs(Number(row[5] || 0));
 
                         // Upsert into historical_candles5m table using column 'datetime'
+                        // 1. Insert into historical_candles5m (IST Timestamp)
                         await sequelize.query(`
                             INSERT INTO historical_candles5m (symbol, timestamp, open, high, low, close, volume)
                             VALUES (:symbol, :datetime, :open, :high, :low, :close, :volume)
@@ -163,6 +164,23 @@ async function fetchAndInsertLive5mCandle(isManual = false, fetchFullDay = false
                                 volume = EXCLUDED.volume;
                         `, {
                             replacements: { symbol, datetime: tickTimeStr, open, high, low, close, volume }
+                        });
+
+                        // 2. Dual Insert into Candles table (UTC Timestamp with Security Token)
+                        const utcTimestamp = new Date(tickTimeStr + " +05:30");
+                        await sequelize.query(`
+                            INSERT INTO candles (symbol, token, exchange, interval, timestamp, open, high, low, close, volume, "createdAt", "updatedAt")
+                            VALUES (:symbol, :token, 'NSE', 'FIVE_MINUTE', :utcTimestamp, :open, :high, :low, :close, :volume, NOW(), NOW())
+                            ON CONFLICT (symbol, exchange, interval, timestamp) DO UPDATE SET
+                                token = EXCLUDED.token,
+                                open = EXCLUDED.open,
+                                high = EXCLUDED.high,
+                                low = EXCLUDED.low,
+                                close = EXCLUDED.close,
+                                volume = EXCLUDED.volume,
+                                "updatedAt" = NOW();
+                        `, {
+                            replacements: { symbol, token: securityId, utcTimestamp, open, high, low, close, volume }
                         });
 
                         insertedCount++;

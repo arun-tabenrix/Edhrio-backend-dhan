@@ -15,24 +15,24 @@ module.exports = (sequelize, DataTypes) => {
   }
   Indicator.init({
     id: {
-      type: DataTypes.UUID,
-      defaultValue: DataTypes.UUIDV4,
+      type: DataTypes.BIGINT,
+      defaultValue: DataTypes.BIGINT,
       primaryKey: true,
     },
-    label: {type:DataTypes.STRING,allowNull:false},
-    slug: {type:DataTypes.STRING,allowNull:false},
+    label: { type: DataTypes.STRING, allowNull: false },
+    slug: { type: DataTypes.STRING, allowNull: false },
     value: {
-      type:DataTypes.FLOAT,
-      allowNull:false
+      type: DataTypes.FLOAT,
+      allowNull: false
     },
     config: {
-      type:DataTypes.JSONB,
-      allowNull:true
+      type: DataTypes.JSONB,
+      allowNull: true
     }
   }, {
     sequelize,
     modelName: 'Indicator',
-    timestamps:true
+    timestamps: true
   });
   return Indicator;
 };

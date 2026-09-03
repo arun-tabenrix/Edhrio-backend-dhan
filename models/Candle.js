@@ -68,6 +68,7 @@ module.exports = (sequelize, DataTypes) => {
   }, {
     sequelize,
     modelName: 'Candle',
+    tableName: 'candles',
     timestamps: true,
     hooks: {
       beforeBulkCreate(candles) {
