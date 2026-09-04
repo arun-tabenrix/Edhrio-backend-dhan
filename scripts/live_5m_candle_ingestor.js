@@ -70,9 +70,9 @@ async function fetchAndInsertLive5mCandle(isManual = false, fetchFullDay = false
     const currentMin = startNow.getMinutes();
     const currentTotalMin = currentHour * 60 + currentMin;
 
-    // Market hours guard (09:15 AM to 03:30 PM IST)
+    // Market hours guard (09:15 AM to 03:19 PM IST)
     const marketOpen = 9 * 60 + 15;
-    const marketClose = 15 * 60 + 30;
+    const marketClose = 15 * 60 + 19;
 
     let targetDatetimeStr = null;
     const todayDateStr = formatISTString(startNow).split(' ')[0];
@@ -102,7 +102,7 @@ async function fetchAndInsertLive5mCandle(isManual = false, fetchFullDay = false
     }
 
     console.log(`\n================================================================================`);
-    console.log(`[CRON START] 🟢 5m Live Candle Ingestor Execution Started`);
+    console.log(`[CRON START] 5m Live Candle Ingestor Execution Started`);
     console.log(`- Start Timestamp : ${startTimestampStr} (${startNow.toLocaleTimeString('en-IN')})`);
     console.log(`- Today's Date    : ${todayDateStr} (Dynamically detected)`);
     console.log(`- Target Candle   : ${fetchFullDay ? "FULL DAY (All 72 candles)" : targetDatetimeStr}`);
@@ -185,21 +185,94 @@ async function fetchAndInsertLive5mCandle(isManual = false, fetchFullDay = false
 
                         insertedCount++;
                         if (!fetchFullDay) {
-                            console.log(`[DB INSERT] 💾 Inserted/Updated 'historical_candles5m' | Symbol: ${symbol.padEnd(12)} | Datetime: ${tickTimeStr} | O: ${open.toFixed(2)}, H: ${high.toFixed(2)}, L: ${low.toFixed(2)}, C: ${close.toFixed(2)}, Vol: ${volume}`);
+                            console.log(`[DB INSERT] Inserted/Updated 'historical_candles5m' | Symbol: ${symbol.padEnd(12)} | Datetime: ${tickTimeStr} | O: ${open.toFixed(2)}, H: ${high.toFixed(2)}, L: ${low.toFixed(2)}, C: ${close.toFixed(2)}, Vol: ${volume}`);
                         }
                     }
                 }
                 if (fetchFullDay) {
-                    console.log(`[DB INSERT] 💾 Inserted/Updated full day candles for ${symbol.padEnd(12)}`);
+                    console.log(`[DB INSERT] Inserted/Updated full day candles for ${symbol.padEnd(12)}`);
                 }
             }
         } catch (err) {
             errorCount++;
-            console.error(`[DB INSERT ERROR] ❌ Symbol: ${symbol} | Error:`, err.message);
+            console.error(`[DB INSERT ERROR] Symbol: ${symbol} | Error:`, err.message);
         }
 
         if (i < stocks.length - 1) {
-            await sleep(200);
+            await sleep(350);
+        }
+    }
+
+    // 2nd Pass Retry: If any stocks failed or returned no target candle (e.g. due to temporary 429 rate limits), retry them once
+    if (!fetchFullDay && targetDatetimeStr) {
+        const [insertedRows] = await sequelize.query(
+            "SELECT DISTINCT symbol FROM historical_candles5m WHERE timestamp = :targetDatetimeStr",
+            { replacements: { targetDatetimeStr } }
+        );
+        const insertedSymbols = new Set(insertedRows.map(r => r.symbol));
+        const missingStocks = stocks.filter(s => {
+            const sym = s.name || s.userCode;
+            return sym && !insertedSymbols.has(sym);
+        });
+
+        if (missingStocks.length > 0) {
+            console.log(`\n[Live5m Retry Pass] 🔄 Retrying ${missingStocks.length} missing stock candles for target: ${targetDatetimeStr}...`);
+            await sleep(1500);
+
+            for (let i = 0; i < missingStocks.length; i++) {
+                const stock = missingStocks[i];
+                const symbol = stock.name || stock.userCode;
+                const securityId = stock.token;
+                if (!securityId || !symbol) continue;
+
+                try {
+                    const response = await smartApi.getCandleData({
+                        exchange: "NSE",
+                        symboltoken: securityId,
+                        interval: "FIVE_MINUTE",
+                        fromdate: todayDateStr,
+                        todate: todayDateStr,
+                        symbol: symbol
+                    });
+
+                    if (response && response.status && Array.isArray(response.data)) {
+                        for (const row of response.data) {
+                            const tickTimeStr = isoToISTString(row[0]);
+                            if (tickTimeStr === targetDatetimeStr) {
+                                const open = parseFloat(row[1]);
+                                const high = parseFloat(row[2]);
+                                const low = parseFloat(row[3]);
+                                const close = parseFloat(row[4]);
+                                const volume = Math.abs(Number(row[5] || 0));
+
+                                await sequelize.query(`
+                                    INSERT INTO historical_candles5m (symbol, timestamp, open, high, low, close, volume)
+                                    VALUES (:symbol, :datetime, :open, :high, :low, :close, :volume)
+                                    ON CONFLICT (symbol, timestamp) DO UPDATE SET
+                                        open = EXCLUDED.open, high = EXCLUDED.high, low = EXCLUDED.low, close = EXCLUDED.close, volume = EXCLUDED.volume;
+                                `, { replacements: { symbol, datetime: tickTimeStr, open, high, low, close, volume } });
+
+                                const utcTimestamp = new Date(tickTimeStr + " +05:30");
+                                await sequelize.query(`
+                                    INSERT INTO candles (symbol, token, exchange, interval, timestamp, open, high, low, close, volume, "createdAt", "updatedAt")
+                                    VALUES (:symbol, :token, 'NSE', 'FIVE_MINUTE', :utcTimestamp, :open, :high, :low, :close, :volume, NOW(), NOW())
+                                    ON CONFLICT (symbol, exchange, interval, timestamp) DO UPDATE SET
+                                        token = EXCLUDED.token, open = EXCLUDED.open, high = EXCLUDED.high, low = EXCLUDED.low, close = EXCLUDED.close, volume = EXCLUDED.volume, "updatedAt" = NOW();
+                                `, { replacements: { symbol, token: securityId, utcTimestamp, open, high, low, close, volume } });
+
+                                insertedCount++;
+                                console.log(`[DB INSERT RETRY] 💾 Recovered 'historical_candles5m' | Symbol: ${symbol.padEnd(12)} | Datetime: ${tickTimeStr}`);
+                            }
+                        }
+                    }
+                } catch (retryErr) {
+                    console.error(`[DB RETRY ERROR] ❌ Symbol: ${symbol} | Error:`, retryErr.message);
+                }
+
+                if (i < missingStocks.length - 1) {
+                    await sleep(350);
+                }
+            }
         }
     }
 
@@ -209,7 +282,7 @@ async function fetchAndInsertLive5mCandle(isManual = false, fetchFullDay = false
     const durationSeconds = ((endTimeMs - startTimeMs) / 1000).toFixed(3);
 
     console.log(`\n================================================================================`);
-    console.log(`[CRON CLOSED] 🔴 5m Live Candle Ingestor Execution Completed`);
+    console.log(`[CRON CLOSED] 5m Live Candle Ingestor Execution Completed`);
     console.log(`- Closed Timestamp : ${endTimestampStr} (${endNow.toLocaleTimeString('en-IN')})`);
     console.log(`- Execution Time   : ${durationSeconds} seconds`);
     console.log(`- Target Candle    : ${fetchFullDay ? "FULL DAY INGESTION" : targetDatetimeStr}`);
@@ -217,10 +290,18 @@ async function fetchAndInsertLive5mCandle(isManual = false, fetchFullDay = false
     console.log(`================================================================================\n`);
 }
 
+let isCronStarted = false;
+
 /**
  * Initializes Cron Job Scheduler
  */
 async function startCronScheduler() {
+    if (isCronStarted) {
+        console.log("[Live5m Scheduler] Cron scheduler already initialized. Skipping duplicate start.");
+        return;
+    }
+    isCronStarted = true;
+
     await ensureHistoricalCandles5mTable();
 
     // Cron Expression: Runs at 10 seconds past every 5th minute during market hours (09:00 AM - 03:59 PM Mon-Fri)
@@ -243,8 +324,16 @@ async function startCronScheduler() {
 const isFullDay = process.argv.includes("--full-day") || process.argv.includes("--all");
 const isNow = process.argv.includes("--now") || process.argv.includes("--force") || isFullDay;
 
-if (isNow) {
-    ensureHistoricalCandles5mTable().then(() => fetchAndInsertLive5mCandle(true, isFullDay)).then(() => process.exit(0));
-} else {
-    startCronScheduler();
+if (require.main === module) {
+    if (isNow) {
+        ensureHistoricalCandles5mTable().then(() => fetchAndInsertLive5mCandle(true, isFullDay)).then(() => process.exit(0));
+    } else {
+        startCronScheduler();
+    }
 }
+
+
+module.exports = {
+    fetchAndInsertLive5mCandle,
+    startCronScheduler
+};

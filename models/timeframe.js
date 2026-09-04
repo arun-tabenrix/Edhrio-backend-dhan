@@ -26,7 +26,7 @@ module.exports = (sequelize, DataTypes) => {
   }, {
     sequelize,
     modelName: 'Timeframe',
-    tableName: 'Timeframes',
+    tableName: 'timeframes',
     timestamps: true
   });
   return Timeframe;

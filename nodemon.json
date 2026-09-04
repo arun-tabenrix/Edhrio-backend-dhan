@@ -9,7 +9,7 @@
     "scratch/**",
     "signal/**",
     "cache/**",
-    "historical_csv/**",
+    
     "angel_token.json",
     "*.log",
     "**/*.log",

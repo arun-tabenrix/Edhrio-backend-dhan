@@ -207,7 +207,7 @@ async function fetchAndInsertDynamic5mCandle(isManual = false, fetchFullDay = fa
         }
 
         if (i < stocks.length - 1) {
-            await sleep(200);
+            await sleep(350);
         }
     }
 

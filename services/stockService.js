@@ -39,7 +39,9 @@ function isRateLimitResponse(response) {
     return text.toLowerCase().includes("exceeding access rate") ||
         text.toLowerCase().includes("access denied") ||
         text.toLowerCase().includes("rate_limit_cooldown") ||
-        text.toLowerCase().includes("cooldown active");
+        text.toLowerCase().includes("cooldown active") ||
+        text.toLowerCase().includes("rate limit backoff") ||
+        text.toLowerCase().includes("backoff active");
 }
 
 function isInvalidTokenResponse(response) {

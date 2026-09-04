@@ -9,7 +9,7 @@ const db = require('./db');
 //AFTER
 const { getNseSessionForDate,  minutesToHHMM, timeToMinutes } = require('../marketCalendar');
 
-const HIST_FOLDER = path.join(__dirname, 'historical_csv');
+// DB query replaces HIST_FOLDER
 const PREDICTION_INTERVAL_MINUTES = 5;
 
 function getDatePart(datetime) {

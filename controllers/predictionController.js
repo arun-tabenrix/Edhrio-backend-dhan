@@ -191,7 +191,7 @@ function processGlobalTickForOhlcv(sym, price, vol, currentBucketTime) {
   //   if (ohlcvCache[sym]) {
   //     // A 5-minute bucket has just closed. Write it directly to CSV.
   //     const oldBucket = ohlcvCache[sym];
-  //     const csvPath = path.join(__dirname, "..", "historical_csv", `${sym}.csv`);
+  //     // DB query replaces csvPath
   //     if (fs.existsSync(csvPath)) {
   //       const lastWritten = global.lastWrittenTimestamp[sym] || "";
   //       if (oldBucket.datetime > lastWritten) {
@@ -232,20 +232,7 @@ function processGlobalTickForOhlcv(sym, price, vol, currentBucketTime) {
       //     console.warn(`[DIAG-Candle] ${sym} VOLUME SKIP (<=1) | vol=${oldBucket.volume} o=${oldBucket.open} h=${oldBucket.high} l=${oldBucket.low} c=${oldBucket.close} t=${oldBucket.datetime}`);
       //   }
       // }
-      // CSV write (unchanged)
-      const csvPath = path.join(__dirname, "..", "historical_csv", `${sym}.csv`);
-      if (fs.existsSync(csvPath)) {
-        const lastWritten = global.lastWrittenTimestamp[sym] || "";
-        if (oldBucket.datetime > lastWritten) {
-          const timePart = oldBucket.datetime.split(' ')[1];
-          // BEFORE //if (timePart >= "09:15:00" && timePart <= "15:25:00" && Number(oldBucket.volume) > 1) {
-          if (timePart >= "09:15:00" && timePart <= "15:10:00" && Number(oldBucket.volume) > 1) {
-            const csvLine = `${oldBucket.datetime},${oldBucket.open},${oldBucket.high},${oldBucket.low},${oldBucket.close},${oldBucket.volume},0,0,0,0,0\n`;
-            fs.appendFileSync(csvPath, csvLine);
-            global.lastWrittenTimestamp[sym] = oldBucket.datetime;
-          }
-        }
-      }
+      // CSV write deprecated & removed
     }
 
     ohlcvCache[sym] = {
@@ -301,7 +288,7 @@ function readCSV(filePath, stock_code) {
 router.all("/predict-ondemand", async (req, res) => {
   try {
     const symbol = (req.query.symbol || (req.body && req.body.symbol) || "BOSCHLTD").toUpperCase();
-    const HIST_FOLDER = path.join(__dirname, "..", "historical_csv");
+    // DB query replaces HIST_FOLDER
     const csvPath = path.join(HIST_FOLDER, `${symbol}.csv`);
 
     if (!fs.existsSync(csvPath)) {
@@ -794,7 +781,7 @@ function startPredictionServices() {
 
 async function startBackgroundGapFiller() {
   console.log("[BackgroundGapFiller] Initializing Startup Run...");
-  const HIST_FOLDER = path.join(__dirname,"..", "historical_csv");
+  // DB query replaces HIST_FOLDER
 
   async function runGapFillerCycle() {
     console.log(`[BackgroundGapFiller] Starting gap fill cycle at ${new Date().toLocaleTimeString()}`);

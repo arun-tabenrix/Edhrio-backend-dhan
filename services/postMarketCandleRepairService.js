@@ -71,9 +71,21 @@ async function auditStockDay(stock, dateStr) {
     });
 
     const validCount = rows.filter(r => Number(r.volume) >= 0 && Number(r.close) > 0).length;
+
+    // Check count in candles table as well
+    const openUtc = new Date(openTime + " +05:30");
+    const closeUtc = new Date(closeTime + " +05:30");
+    const [candlesRows] = await sequelize.query(`
+        SELECT timestamp FROM candles
+        WHERE symbol = :symbol AND exchange = 'NSE' AND interval = 'FIVE_MINUTE'
+          AND timestamp >= :openUtc AND timestamp <= :closeUtc;
+    `, {
+        replacements: { symbol, openUtc, closeUtc }
+    });
+
     // Expected slots during market hours is 72 slots (09:15 to 15:30)
     const expectedCount = 72;
-    const isComplete = validCount >= expectedCount;
+    const isComplete = (validCount >= expectedCount) && (candlesRows.length >= expectedCount);
 
     return {
         symbol,
@@ -118,6 +130,7 @@ async function repairStockDay(stock, dateStr) {
                 const volume = Math.abs(Number(row[5] || 0));
 
                 if (open > 0 && close > 0) {
+                    // 1. Insert into historical_candles5m (IST Timestamp)
                     await sequelize.query(`
                         INSERT INTO historical_candles5m (symbol, timestamp, open, high, low, close, volume)
                         VALUES (:symbol, :datetime, :open, :high, :low, :close, :volume)
@@ -129,6 +142,23 @@ async function repairStockDay(stock, dateStr) {
                             volume = EXCLUDED.volume;
                     `, {
                         replacements: { symbol, datetime: tickTimeStr, open, high, low, close, volume }
+                    });
+
+                    // 2. Dual Insert into candles table (UTC Timestamp with Security Token)
+                    const utcTimestamp = new Date(tickTimeStr + " +05:30");
+                    await sequelize.query(`
+                        INSERT INTO candles (symbol, token, exchange, interval, timestamp, open, high, low, close, volume, "createdAt", "updatedAt")
+                        VALUES (:symbol, :token, 'NSE', 'FIVE_MINUTE', :utcTimestamp, :open, :high, :low, :close, :volume, NOW(), NOW())
+                        ON CONFLICT (symbol, exchange, interval, timestamp) DO UPDATE SET
+                            token = EXCLUDED.token,
+                            open = EXCLUDED.open,
+                            high = EXCLUDED.high,
+                            low = EXCLUDED.low,
+                            close = EXCLUDED.close,
+                            volume = EXCLUDED.volume,
+                            "updatedAt" = NOW();
+                    `, {
+                        replacements: { symbol, token: stock.token, utcTimestamp, open, high, low, close, volume }
                     });
                     saved++;
                 }
