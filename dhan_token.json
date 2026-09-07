@@ -1,0 +1,5 @@
+{
+  "jwtToken": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzUxMiJ9.eyJ1c2VyUmVnaW9uIjoiUjEiLCJpc3MiOiJkaGFuIiwicGFydG5lcklkIjoiIiwiZXhwIjoxNzg4ODM4NjYwLCJpYXQiOjE3ODg3NTIyNjAsInRva2VuQ29uc3VtZXJUeXBlIjoiU0VMRiIsIndlYmhvb2tVcmwiOiIiLCJkaGFuQ2xpZW50SWQiOiIxMTA4NjUzMzM0In0.SJrNI-M6bK8G6KqFgyn20C8O-0D8WgW3vZvy6DS2-7uaONlwbmZVJ_6gTYpFs5vobmryslLx6NwwSKy1wNF1Ig",
+  "feedToken": "mock-feed-token",
+  "timestamp": 1788782345552
+}

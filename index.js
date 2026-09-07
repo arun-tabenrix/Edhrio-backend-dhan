@@ -1,3 +1,4 @@
+require('./utils/fileLogger');
 const express = require("express");
 const http = require("http");
 const { Server } = require("socket.io");
@@ -155,7 +156,7 @@ app.get("/health", (req, res) => {
 app.get("/health/dhan", (req, res) => {
   const now = Date.now();
   const lastTickAgeSeconds = store.lastTickTime ? Math.round((now - store.lastTickTime) / 1000) : null;
-  
+
   res.json({
     wsConnected: store.wsConnected,
     wsRateLimited: store.wsRateLimitedUntil > now,

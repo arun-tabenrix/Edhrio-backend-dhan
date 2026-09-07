@@ -9,8 +9,7 @@
     "scratch/**",
     "signal/**",
     "cache/**",
-    
-    "angel_token.json",
+    "dhan_token.json",
     "*.log",
     "**/*.log",
     "services/prediction_engine/prediction logs/**",

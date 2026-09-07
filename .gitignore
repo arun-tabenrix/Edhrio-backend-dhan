@@ -1,3 +1,9 @@
+# Dependencies
 node_modules/
-historical_csv/
+
+# Environment
 .env
+
+# Logs
+logs/
+*.log
