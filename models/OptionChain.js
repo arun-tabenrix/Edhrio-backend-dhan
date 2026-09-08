@@ -67,7 +67,7 @@ module.exports = (sequelize, DataTypes) => {
   }, {
     sequelize,
     modelName: 'OptionChain',
-    tableName: 'OptionChains',
+    tableName: 'optionChains',
     timestamps: true,
     indexes: [
       {

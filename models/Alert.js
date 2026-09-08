@@ -21,7 +21,7 @@ module.exports = (sequelize, DataTypes) => {
     params: { type: DataTypes.JSONB, allowNull: true },
     operator: { type: DataTypes.STRING, allowNull: false }, // >, <, crosses, crosses_up, crosses_down
     value: { type: DataTypes.FLOAT, allowNull: false },
-    triggerType: { 
+    triggerType: {
       type: DataTypes.ENUM('once', 'once_per_bar', 'every_tick'),
       defaultValue: 'once_per_bar'
     },
@@ -31,6 +31,7 @@ module.exports = (sequelize, DataTypes) => {
   }, {
     sequelize,
     modelName: 'Alert',
+    tableName: 'alerts',
     timestamps: true
   });
   return Alert;

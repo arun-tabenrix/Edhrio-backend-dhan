@@ -99,7 +99,7 @@ module.exports = (sequelize, DataTypes) => {
   }, {
     sequelize,
     modelName: 'DailyOptionData',
-    tableName: 'DailyOptionData',
+    tableName: 'dailyOptionData',
     timestamps: true,
     indexes: [
       {

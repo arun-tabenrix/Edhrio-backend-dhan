@@ -5,6 +5,35 @@ const { formatDate, getCandlesWithCache } = require('./dbService');
 const { isDbConnectionError, retryTransientDbOperation } = require('./dbResilience');
 const { getExpectedIntradaySlots, getNseSessionForDate, isIntradayTimestampAllowed } = require('./marketCalendar');
 const { isDerivativeContractSymbol, normalizeSymbol } = require('./symbolClassifier');
+const smartApi = require('./smartApi');
+
+/**
+ * Safely fetches candle data from Dhan smartApi with retry and ECONNRESET protection
+ */
+async function safeFetchData(params, retries = 3, delayMs = 500) {
+    for (let attempt = 1; attempt <= retries; attempt++) {
+        try {
+            const response = await smartApi.getCandleData(params);
+            if (response && (response.status === "success" || Array.isArray(response.data))) {
+                return response;
+            }
+            return { status: "success", data: [] };
+        } catch (err) {
+            const isNetworkError = err.code === 'ECONNRESET' || err.code === 'ETIMEDOUT' || (err.message && err.message.includes('ECONNRESET'));
+            const isRateLimit = err.response && err.response.status === 429;
+
+            if ((isNetworkError || isRateLimit) && attempt < retries) {
+                console.warn(`[HistoricalService] Retry ${attempt}/${retries} for ${params.symbol || 'stock'} due to: ${err.message}`);
+                await new Promise(resolve => setTimeout(resolve, delayMs * attempt));
+                continue;
+            }
+
+            console.error(`[HistoricalService] Error fetching candle data for ${params.symbol || 'stock'}:`, err.message);
+            return { status: "error", message: err.message, data: [] };
+        }
+    }
+    return { status: "error", message: "Max retries reached", data: [] };
+}
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const STALE_HISTORICAL_CACHE_TTL_MS = Number(process.env.STALE_HISTORICAL_CACHE_TTL_MS || 5 * 60 * 1000);
@@ -18,7 +47,7 @@ function fillIntradayMissingCandles(data, intervalStr, exchange) {
         "TEN_MINUTE": 10, "FIFTEEN_MINUTE": 15, "THIRTY_MINUTE": 30, "ONE_HOUR": 60
     };
     const mins = intervalMapMins[intervalStr];
-    if (!mins) return data; 
+    if (!mins) return data;
 
     if (!data || data.length === 0) return data;
 
@@ -51,7 +80,7 @@ function fillIntradayMissingCandles(data, intervalStr, exchange) {
     for (const dateStr of sortedDates) {
         const dayCandles = candlesByDate[dateStr];
         dayCandles.sort((a, b) => a.parsedDate - b.parsedDate);
-        
+
         const candleMap = {};
         for (const c of dayCandles) {
             candleMap[c.parsedDate.getTime()] = c;
@@ -99,7 +128,7 @@ function fillIntradayMissingCandles(data, intervalStr, exchange) {
             } else {
                 if (previousCandle) {
                     const price = parseFloat(previousCandle.close || 0);
-                    
+
                     let filledTime = currentTs;
                     const sampleTime = data[0].time ?? data[0].timestamp ?? data[0].datetime;
                     if (typeof sampleTime === 'number') {
@@ -124,7 +153,7 @@ function fillIntradayMissingCandles(data, intervalStr, exchange) {
             }
             currentTs += mins * 60 * 1000;
         }
-        
+
         // Post-15:25 candles
         for (const c of dayCandles) {
             if (c.parsedDate.getTime() > endOfDayTs) {
@@ -341,10 +370,10 @@ async function fetchManualHistoricalData(payload) {
         const skipInlineRepair = requestPayload.skipInlineRepair === true;
         const skipPlaceholderRepair = skipInlineRepair || requestPayload.skipPlaceholderRepair === true;
         const skipMissingDayRepair = skipInlineRepair || requestPayload.skipMissingDayRepair === true;
-        
+
         // HARD BLOCK: Completely disable frontend-triggered API fallback.
         // Even if user hits refresh (which sends forceApi=true), we force it to false.
-        const forceApi = false; 
+        const forceApi = false;
 
         if (!symbol || !interval) {
             return { success: false, error: "symbol and interval are required." };
@@ -407,7 +436,7 @@ async function fetchManualHistoricalData(payload) {
             const requestedToDay = new Date(formattedToDate).toDateString();
             const todayStr = nowIST.toUTCString().split(' ').slice(0, 4).join(' ');
             const isToDateToday = new Date(formattedToDate).toDateString() === new Date().toDateString();
-            
+
             if (isToDateToday) {
                 const todayBase = formattedToDate.substring(0, 10);
                 const todaySessionInfo = getNseSessionForDate(todayBase);
@@ -425,13 +454,13 @@ async function fetchManualHistoricalData(payload) {
         const isCommodity = uSym === "GOLD" || uSym === "SILVER" || uSym === "CRUDEOIL" || uSym === "NATURALGAS";
 
         let finalExchange = (exchange || segment || (isCommodity ? "MCX" : "NSE")).toUpperCase();
-        
+
         // Auto-detect NFO for options if exchange is NSE but symbol is clearly an option
         if (finalExchange === "NSE" && isDerivativeContractSymbol(uSym)) {
             finalExchange = "NFO";
         }
-        
-        const mappedExchange = finalExchange; 
+
+        const mappedExchange = finalExchange;
 
         if (finalInterval !== "ONE_DAY") {
             formattedToDate = resolveIntradayToDateForNow(formattedToDate, finalInterval, mappedExchange);
@@ -448,18 +477,18 @@ async function fetchManualHistoricalData(payload) {
         };
 
         let finalToken = null;
-        
+
         // Use topStocksMap ONLY if it's not an NFO request
         if (mappedExchange !== "NFO" && mappedExchange !== "MCX") {
             finalToken = topStocksMap[uSym];
         }
-        
+
         if (!finalToken) {
-            finalToken = store.symbolToTokenMaster[uSym] || 
-                         store.symbolToTokenMaster[`${uSym}-EQ`] ||
-                         store.symbolToTokenMaster[`${uSym}_${mappedExchange}`];
+            finalToken = store.symbolToTokenMaster[uSym] ||
+                store.symbolToTokenMaster[`${uSym}-EQ`] ||
+                store.symbolToTokenMaster[`${uSym}_${mappedExchange}`];
         }
-        
+
         // Manual fallback for Indices
         if (!finalToken) {
             if (uSym === "BANKNIFTY") finalToken = "26009";
@@ -474,11 +503,11 @@ async function fetchManualHistoricalData(payload) {
             const mcxContracts = (store.mcxMasterData || []).filter(s =>
                 s.name === uSym && s.instrumenttype === 'FUTCOM'
             );
-            
+
             if (mcxContracts.length > 0) {
                 const todayForExpiry = new Date();
                 todayForExpiry.setHours(0, 0, 0, 0);
-                
+
                 const active = mcxContracts.filter(c => new Date(c.expiry) >= todayForExpiry);
                 if (active.length > 0) {
                     const nearest = active.sort((a, b) => new Date(a.expiry) - new Date(b.expiry))[0];
@@ -490,7 +519,7 @@ async function fetchManualHistoricalData(payload) {
 
         // Auto-resolve base symbols to NFO near-month futures if requested exchange is NFO
         if (!finalToken && mappedExchange === "NFO" && !isDerivativeContractSymbol(uSym)) {
-            const nfoFutures = (store.nfoMasterData || []).filter(s => 
+            const nfoFutures = (store.nfoMasterData || []).filter(s =>
                 s.name === uSym && s.instrumenttype === 'FUTSTK'
             );
             if (nfoFutures.length > 0) {
@@ -507,7 +536,7 @@ async function fetchManualHistoricalData(payload) {
 
         // Robust resolution for NFO contracts (even if token is cached, we need extraInfo for DB)
         const isNFO = mappedExchange === "NFO" || isDerivativeContractSymbol(uSym);
-        
+
         if (isNFO) {
             const noSpaceSym = uSym.replace(/\s+/g, '');
             const shortYearSym = noSpaceSym.replace(/20([2-3][0-9])/, '$1');
@@ -515,7 +544,7 @@ async function fetchManualHistoricalData(payload) {
                 const t = s.symbol.toUpperCase();
                 const tr = s.tradingSymbol?.toUpperCase();
                 return t === uSym || t === noSpaceSym || t === shortYearSym ||
-                        tr === uSym || tr === noSpaceSym || tr === shortYearSym;
+                    tr === uSym || tr === noSpaceSym || tr === shortYearSym;
             });
             if (nfoMatch) {
                 finalToken = nfoMatch.token;
@@ -536,8 +565,8 @@ async function fetchManualHistoricalData(payload) {
             console.warn(`[HistoricalService] 🛑 Note: Token not found for symbol: ${symbol}. Master list might still be loading or symbol is invalid.`);
             throw new Error(`Token not found for symbol: ${symbol}. Master list might still be loading or symbol is invalid.`);
         }
-            
-            // Subscribe via Angel One WebSocket
+
+        // Subscribe via Angel One WebSocket
         // Add to tracked stocks if not present
         if (!store.stocks.some(s => s.token === finalToken)) {
             store.stocks.push({ name: uSym, token: finalToken, segment: mappedExchange });
@@ -611,11 +640,11 @@ async function fetchManualHistoricalData(payload) {
                 console.log(`[HistoricalService] Dropping cached ${uSym} response because latest-day candles need repair.`);
             }
         }
-        
+
 
         // Do not blindly trust tokenToExchange if mappedExchange is explicitly NSE/NFO
         const trueExchange = (mappedExchange === "NSE" || mappedExchange === "NFO") ? mappedExchange : (store.tokenToExchange[finalToken] || mappedExchange);
-        
+
         let result;
 
         const querySymbol = uSym.endsWith('-EQ') ? uSym.slice(0, -3) : uSym;
@@ -644,13 +673,13 @@ async function fetchManualHistoricalData(payload) {
                 maxDelayMs: 1800,
             }
         );
-        
+
         // We are disabling fillIntradayMissingCandles because it generates duplicate candles with 0 volume
         // result.data = fillIntradayMissingCandles(result.data, finalInterval, trueExchange);
 
         // OPTIMIZATION: Map to lightweight objects and FILTER out garbage, zero volume, weekends, and out-of-hours
         const OCT_1_2024_MS = new Date("2024-10-01T00:00:00+05:30").getTime();
-        
+
         const optimizedData = result.data.map(c => {
             let timeMs;
             if (typeof c.time === 'number') {
@@ -677,11 +706,11 @@ async function fetchManualHistoricalData(payload) {
         }).map(c => {
             // 1. Data starts from October 2024
             if (c.timeMs < OCT_1_2024_MS) return null;
-            
+
             // 2. No garbage candles (Invalid Prices)
             if (c.open <= 0 || c.high <= 0 || c.low <= 0 || c.close <= 0) return null;
             if (c.high < c.low || c.high < c.open || c.high < c.close || c.low > c.open || c.low > c.close) return null;
-            
+
             // 3. Never return placeholder volume candles for cash equity.
             // If DB has old volume 1 rows, dbService repairs the latest day from Angel One first.
             const isIndex = uSym.includes("NIFTY") || uSym.includes("SENSEX") || uSym.includes("BANKEX") || uSym.includes("FINNIFTY");
@@ -689,14 +718,14 @@ async function fetchManualHistoricalData(payload) {
             if (isCashEquity && c.volume <= 1 && !c.isLive) {
                 return null;
             }
-            
+
             // 4. Keep only actual exchange sessions, including special Budget/Muhurat sessions.
             if (!isIntradayTimestampAllowed(c.timeMs, trueExchange, finalInterval)) return null;
-            
+
             delete c.timeMs;
             return c;
         }).filter(Boolean);
-        
+
         const filledOptimizedData = optimizedData;
         const missingCurrentDayCandles = getMissingRequestedDayCandles(
             filledOptimizedData,
@@ -736,7 +765,7 @@ async function fetchManualHistoricalData(payload) {
             apiCache.set(cacheKey, { timestamp: Date.now(), data: finalResponse });
         }
         lastGoodHistoricalResponses.set(cacheKey, { timestamp: Date.now(), data: finalResponse });
-        
+
 
         return finalResponse;
     } catch (err) {

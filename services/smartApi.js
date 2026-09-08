@@ -134,37 +134,41 @@ async function getCandleData({ exchange, symboltoken, interval, fromdate, todate
         return { status: false, message: "No data from Dhan", data: [] };
     } catch (error) {
         if (error.response && error.response.status === 429) {
-            // Sleep 350ms and retry once silently
-            await new Promise(resolve => setTimeout(resolve, 350));
-            try {
-                const retryRes = await axios.post(endpoint, payload, {
-                    headers: {
-                        "access-token": access_token,
-                        "client-id": client_id,
-                        "Content-Type": "application/json"
-                    },
-                    timeout: 25000
-                });
-                if (retryRes.data && (Array.isArray(retryRes.data) || retryRes.data.start_Time)) {
-                    if (Array.isArray(retryRes.data)) {
-                        return { status: true, message: "SUCCESS", data: retryRes.data };
+            const backoffs = [1000, 2000, 3000];
+            for (let attempt = 0; attempt < backoffs.length; attempt++) {
+                await new Promise(resolve => setTimeout(resolve, backoffs[attempt]));
+                try {
+                    const retryRes = await axios.post(endpoint, payload, {
+                        headers: {
+                            "access-token": access_token,
+                            "client-id": client_id,
+                            "Content-Type": "application/json"
+                        },
+                        timeout: 25000
+                    });
+                    if (retryRes.data && (Array.isArray(retryRes.data) || retryRes.data.start_Time)) {
+                        if (Array.isArray(retryRes.data)) {
+                            return { status: true, message: "SUCCESS", data: retryRes.data };
+                        }
+                        const dataList = [];
+                        const len = retryRes.data.start_Time ? retryRes.data.start_Time.length : 0;
+                        for (let i = 0; i < len; i++) {
+                            dataList.push([
+                                retryRes.data.start_Time[i],
+                                retryRes.data.open[i],
+                                retryRes.data.high[i],
+                                retryRes.data.low[i],
+                                retryRes.data.close[i],
+                                retryRes.data.volume[i]
+                            ]);
+                        }
+                        return { status: true, message: "SUCCESS", data: dataList };
                     }
-                    const dataList = [];
-                    const len = retryRes.data.start_Time ? retryRes.data.start_Time.length : 0;
-                    for (let i = 0; i < len; i++) {
-                        dataList.push([
-                            retryRes.data.start_Time[i],
-                            retryRes.data.open[i],
-                            retryRes.data.high[i],
-                            retryRes.data.low[i],
-                            retryRes.data.close[i],
-                            retryRes.data.volume[i]
-                        ]);
+                } catch (retryErr) {
+                    if (attempt === backoffs.length - 1) {
+                        return { status: false, message: "Rate limit backoff exhausted", data: null };
                     }
-                    return { status: true, message: "SUCCESS", data: dataList };
                 }
-            } catch (retryErr) {
-                return { status: false, message: "Rate limit backoff", data: null };
             }
         }
         console.error(`[Dhan smartApi] getCandleData failed for ${targetSymbol || symboltoken}:`, error.message);

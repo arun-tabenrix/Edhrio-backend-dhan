@@ -13,9 +13,9 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: false
     },
     exchange: {
-        type: DataTypes.STRING,
-        allowNull: false,
-        defaultValue: 'NSE'
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: 'NSE'
     },
     token: {
       type: DataTypes.STRING,
@@ -47,6 +47,7 @@ module.exports = (sequelize, DataTypes) => {
   }, {
     sequelize,
     modelName: 'LivePrice',
+    tableName: 'livePrices',
     timestamps: true
   });
   return LivePrice;

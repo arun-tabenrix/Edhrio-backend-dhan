@@ -25,7 +25,7 @@ module.exports = (sequelize, DataTypes) => {
     ruleVerified: DataTypes.BOOLEAN,
     alertName: DataTypes.STRING,
   }, {
-    tableName: 'Users',
+    tableName: 'users',
     timestamps: true,
     paranoid: true,
   });

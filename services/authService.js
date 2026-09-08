@@ -1,7 +1,7 @@
 const smartApi = require("./smartApi");
 const fs = require("fs");
 const path = require("path");
-const TOKEN_FILE = path.join(__dirname, "../angel_token.json");
+const TOKEN_FILE = path.join(__dirname, "../dhan_token.json");
 
 let loginPromise = null;
 
@@ -20,7 +20,7 @@ async function login(force = false) {
 
     try {
       smartApi.setAccessToken(accessToken);
-      
+
       const loginData = {
         status: true,
         message: "SUCCESS",

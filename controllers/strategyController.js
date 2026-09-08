@@ -33,7 +33,7 @@ const getMarkers = async (req, res) => {
         }
 
         // ── Load CSV ─────────────────────────────────────────────────────
-        const csvPath = path.join(__dirname, '..', 'historical_csv', `${symbol}.csv`);
+        // DB query replaces csvPath
         if (!fs.existsSync(csvPath)) {
             return res.status(404).json({ success: false, message: `CSV not found for symbol: ${symbol}` });
         }
@@ -203,7 +203,7 @@ const generateInternalBoslimCache = async (req, res) => {
 
         const fs = require('fs');
         const path = require('path');
-        const dirPath = path.join(__dirname, '..', 'historical_csv');
+        // DB query replaces dirPath
         if (!fs.existsSync(dirPath)) fs.mkdirSync(dirPath, { recursive: true });
 
         const cachePath = path.join(dirPath, 'latest_boslim_cache.json');
@@ -223,7 +223,7 @@ const forwardToPredict = async (req, res) => {
         const fs = require('fs');
         const path = require('path');
         const axios = require('axios');
-        const cachePath = path.join(__dirname, '..', 'historical_csv', 'latest_boslim_cache.json');
+        const cachePath = path.join(__dirname, '..', 'data', 'latest_boslim_cache.json');
 
         if (!fs.existsSync(cachePath)) {
             return res.status(404).json({ success: false, error: "Cache file not found. Please wait for the daily cron job to finish." });
