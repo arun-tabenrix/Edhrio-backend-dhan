@@ -7,11 +7,41 @@ if (!fs.existsSync(logsDir)) {
     fs.mkdirSync(logsDir, { recursive: true });
 }
 
-const combinedLogPath = path.join(logsDir, 'combined.log');
-const errorLogPath = path.join(logsDir, 'error.log');
+let currentDateStr = '';
+let combinedStream = null;
+let errorStream = null;
 
-const combinedStream = fs.createWriteStream(combinedLogPath, { flags: 'a' });
-const errorStream = fs.createWriteStream(errorLogPath, { flags: 'a' });
+/**
+ * Returns today's date string in IST format (YYYY-MM-DD)
+ */
+function getISTDateString() {
+    const now = new Date();
+    const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
+    return formatter.format(now); // e.g. "2026-09-09"
+}
+
+/**
+ * Dynamically gets or rotates write streams for today's date
+ */
+function getLogStreams() {
+    const todayStr = getISTDateString();
+
+    // If date has changed or streams aren't initialized, rotate files
+    if (todayStr !== currentDateStr) {
+        currentDateStr = todayStr;
+
+        if (combinedStream) combinedStream.end();
+        if (errorStream) errorStream.end();
+
+        const combinedLogPath = path.join(logsDir, `combined-${todayStr}.log`);
+        const errorLogPath = path.join(logsDir, `error-${todayStr}.log`);
+
+        combinedStream = fs.createWriteStream(combinedLogPath, { flags: 'a' });
+        errorStream = fs.createWriteStream(errorLogPath, { flags: 'a' });
+    }
+
+    return { combinedStream, errorStream };
+}
 
 // Preserve original console methods
 const originalLog = console.log;
@@ -35,26 +65,30 @@ function formatLogMessage(type, args) {
     return `[${timestamp}] [${type.toUpperCase()}] ${message}\n`;
 }
 
-// Override console methods globally to route logs into log files
+// Override console methods globally to route logs into daily date-wise log files
 console.log = function (...args) {
+    const { combinedStream } = getLogStreams();
     const formatted = formatLogMessage('INFO', args);
     combinedStream.write(formatted);
     originalLog.apply(console, args);
 };
 
 console.info = function (...args) {
+    const { combinedStream } = getLogStreams();
     const formatted = formatLogMessage('INFO', args);
     combinedStream.write(formatted);
     originalInfo.apply(console, args);
 };
 
 console.warn = function (...args) {
+    const { combinedStream } = getLogStreams();
     const formatted = formatLogMessage('WARN', args);
     combinedStream.write(formatted);
     originalWarn.apply(console, args);
 };
 
 console.error = function (...args) {
+    const { combinedStream, errorStream } = getLogStreams();
     const formatted = formatLogMessage('ERROR', args);
     combinedStream.write(formatted);
     errorStream.write(formatted);
@@ -62,6 +96,6 @@ console.error = function (...args) {
 };
 
 module.exports = {
-    combinedLogPath,
-    errorLogPath
+    getLogStreams,
+    getISTDateString
 };

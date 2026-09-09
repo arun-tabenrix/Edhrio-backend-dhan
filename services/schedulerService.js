@@ -29,7 +29,7 @@ function startSchedulers() {
     // 1. Save Aggregated Candles to DB every 60 seconds (Only if market is open)
     setInterval(async () => {
         if (!isAnyMarketOpen()) return; // Skip during off-hours
-        
+
         const tokens = Object.keys(store.liveCandles);
         if (tokens.length === 0) return;
 
@@ -61,8 +61,8 @@ function startSchedulers() {
 
         try {
             if (candleData.length > 0) {
-                await Candle.bulkCreate(candleData, { 
-                    updateOnDuplicate: ['open', 'high', 'low', 'close', 'volume'] 
+                await Candle.bulkCreate(candleData, {
+                    updateOnDuplicate: ['open', 'high', 'low', 'close', 'volume']
                 });
             }
         } catch (err) {
@@ -92,12 +92,12 @@ function startSchedulers() {
                 try {
                     const uSym = store.tokenToName[token] || token;
                     const liveTick = store.liveCandles[token];
-                    
+
                     const tradeSignal = await process_stock_tick(uSym, liveTick);
 
                     if (tradeSignal) {
-                        console.log(`[EngineRunner] 🔥 SIGNAL GENERATED for ${uSym}! Saving and emitting...`);
-                        
+                        console.log(`[EngineRunner] SIGNAL GENERATED for ${uSym}! Saving and emitting...`);
+
                         // Save to Database
                         await Trade.create({
                             symbol: tradeSignal.Stock,
@@ -123,9 +123,12 @@ function startSchedulers() {
                         }
                     }
                 } catch (err) {
+                    // Add a micro-yield to event loop between each stock to prevent CPU freezing and API Rate Limits
+                    await new Promise(r => setImmediate(r));
+
                     // Silently ignore to avoid spamming the console on partial data
                 }
-                
+
                 // Add a small delay (200ms) between each stock to prevent CPU freezing and API Rate Limits
                 await new Promise(r => setTimeout(r, 200));
             }
@@ -194,7 +197,7 @@ function startSchedulers() {
         if (!smartApi.access_token || store.nfoMasterData.length === 0) return;
         console.log("[Scheduler] Syncing ATM Options data for Indices...");
         const indices = ["NIFTY", "BANKNIFTY", "FINNIFTY"];
-        
+
         for (const index of indices) {
             try {
                 const ltpData = store.latestMarketData[`${index}:NSE`];
@@ -205,8 +208,8 @@ function startSchedulers() {
                 const atmStrike = Math.round(ltp / strikeGap) * strikeGap;
 
                 // Find nearest expiry ATM CE and PE
-                const options = store.nfoMasterData.filter(o => 
-                    o.name === index && 
+                const options = store.nfoMasterData.filter(o =>
+                    o.name === index &&
                     (parseFloat(o.strike) / 100) === atmStrike &&
                     (o.instrumenttype === "OPTIDX")
                 );
@@ -246,15 +249,15 @@ function startSchedulers() {
             }
         }
     }, 1200000);
-    
+
     // 6. Background Sync for Priority Options (ABB, etc.) - Every 15 minutes
     setInterval(async () => {
         return; // Temporarily Disabled: Causes Angel API Rate Limits & Server Stall
         if (!smartApi.access_token || store.nfoMasterData.length === 0) return;
-        
+
         const prioritySymbols = ["ABB", "ABBPOW", "ADAENT", "ADAGRE", "ADAPOR", "ADATRA", "ADICAP", "ALKLAB", "AMBCE", "AMBEN"];
         console.log(`[Scheduler] Continuing sync for priority options: ${prioritySymbols.join(', ')}...`);
-        
+
         for (const userSym of prioritySymbols) {
             try {
                 const stockObj = store.stocks.find(s => s.userCode === userSym);
@@ -269,7 +272,7 @@ function startSchedulers() {
                 const uniqueStrikes = [...new Set(allOpts.map(o => parseFloat(o.strike) / 100))].sort((a, b) => a - b);
                 const atmStrike = uniqueStrikes.reduce((prev, curr) => Math.abs(curr - ltp) < Math.abs(prev - ltp) ? curr : prev);
                 const atmIdx = uniqueStrikes.indexOf(atmStrike);
-                
+
                 // Get +/- 2 strikes for continuous updates
                 const targetStrikes = uniqueStrikes.slice(Math.max(0, atmIdx - 2), Math.min(uniqueStrikes.length, atmIdx + 3));
                 const targetExpiry = allOpts.sort((a, b) => new Date(a.expiry) - new Date(b.expiry))[0].expiry;
@@ -288,7 +291,7 @@ function startSchedulers() {
                 // Count current records for this symbol
                 const optCount = await OptionChain.count({ where: { underlying: sym } });
                 const eqCount = await Candle.count({ where: { symbol: sym } });
-                
+
                 getIO().emit("syncStatus", {
                     symbol: userSym,
                     optionRecords: optCount,
@@ -320,7 +323,7 @@ async function runInitialHistoricalLoad() {
 
     const intervals = ['FIVE_MINUTE', 'ONE_DAY'];
     console.log(`\n[Initial Load] Starting background 1-year sync for ${store.stocks.length} stocks...`);
-    
+
     for (const stock of store.stocks) {
         for (const interval of intervals) {
             try {
@@ -332,7 +335,7 @@ async function runInitialHistoricalLoad() {
                 }
 
                 console.log(`[Initial Load] Syncing ${stock.name} for ${interval} (Last 1 Year)...`);
-                
+
                 // Fetch in 30-day chunks for 12 months
                 for (let i = 0; i < 12; i++) {
                     const now = new Date();
@@ -352,7 +355,7 @@ async function runInitialHistoricalLoad() {
                     const tDate = formatDate(toDateObj, "15:15", interval);
 
                     await getCandlesWithCache(stock.name, stock.token, stock.segment || "NSE", interval, fDate, tDate);
-                    
+
                     // Throttle heavily during market hours to prevent "server stuck"
                     const delay = isMarketHours ? 5000 : 1000;
                     await new Promise(r => setTimeout(r, delay));

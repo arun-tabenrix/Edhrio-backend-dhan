@@ -1,4 +1,5 @@
 require("dotenv").config();
+require("../utils/fileLogger");
 const cron = require("node-cron");
 const { sequelize } = require("../models");
 const smartApi = require("../services/smartApi");

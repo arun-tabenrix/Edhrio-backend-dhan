@@ -378,6 +378,8 @@ async function prepareCandlesWithIndicators(type, candle, res, config = {}) {
         case "CCI":
           return await calculateCCI(candle, { length: config.length || 20, ...config });
         case "VP":
+        case "VOLUME_PROFILE":
+        case "VOLUMEPROFILE":
           return await calculateVolumeProfile(candle, { lookback: config.lookback || 200, rows: config.rows || 20, valueArea: config.valueArea || 0.7, source: config.source || "hlc3", ...config });
 
         case "MOM":
