@@ -1020,32 +1020,32 @@ async function fetchTicksFromCandlesTable(pool, symbols, dateStr) {
   }
 }
 
-async function fetchTicksFromHistoricalCandlesTable(pool, symbols, dateStr) {
-  const startedAt = Date.now();
-  const istDateTime = getIstWallClockDateTime(dateStr);
+// async function fetchTicksFromHistoricalCandlesTable(pool, symbols, dateStr) {
+//   const startedAt = Date.now();
+//   const istDateTime = getIstWallClockDateTime(dateStr);
 
-  try {
-    const res = await pool.query(
-      `
-        SELECT symbol, timestamp AS datetime, open, high, low, close, volume
-        FROM historical_candles5m
-        WHERE symbol = ANY($1)
-          AND datetime = $2::timestamp
-      `,
-      [symbols, istDateTime],
-    );
+//   try {
+//     const res = await pool.query(
+//       `
+//         SELECT symbol, timestamp AS datetime, open, high, low, close, volume
+//         FROM historical_candles5m
+//         WHERE symbol = ANY($1)
+//           AND timestamp = $2::timestamp
+//       `,
+//       [symbols, istDateTime],
+//     );
 
-    const fetchTimeMs = Date.now() - startedAt;
-    return res.rows.reduce((acc, row) => {
-      const normalized = normalizeDbTick(row, "historical_candles5m", dateStr, fetchTimeMs);
-      if (normalized && !acc.has(row.symbol)) acc.set(row.symbol, normalized);
-      return acc;
-    }, new Map());
-  } catch (err) {
-    if (isMissingTableError(err)) return new Map();
-    throw err;
-  }
-}
+//     const fetchTimeMs = Date.now() - startedAt;
+//     return res.rows.reduce((acc, row) => {
+//       const normalized = normalizeDbTick(row, "historical_candles5m", dateStr, fetchTimeMs);
+//       if (normalized && !acc.has(row.symbol)) acc.set(row.symbol, normalized);
+//       return acc;
+//     }, new Map());
+//   } catch (err) {
+//     if (isMissingTableError(err)) return new Map();
+//     throw err;
+//   }
+// }
 
 async function fetchTicksFromCandles5mTable(pool, symbols, dateStr) {
   const startedAt = Date.now();
@@ -1078,7 +1078,7 @@ async function fetchDbTicksForSymbols(pool, symbols, dateStr) {
   const tickResults = new Map();
   const sources = [
     fetchTicksFromCandles5mTable,
-    fetchTicksFromHistoricalCandlesTable,
+    // fetchTicksFromHistoricalCandlesTable,
     fetchTicksFromCandlesTable,
 
   ];
