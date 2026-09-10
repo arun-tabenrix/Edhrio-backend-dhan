@@ -120,10 +120,10 @@ async function main() {
 
   const candlesRes = await safeQuery(
     pool,
-    '"Candles"',
+    "candles",
     `
       SELECT symbol, "timestamp", volume
-      FROM "Candles"
+      FROM candles
       WHERE symbol = ANY($1)
         AND exchange = 'NSE'
         AND interval = 'FIVE_MINUTE'
@@ -140,18 +140,6 @@ async function main() {
     pool,
     "historical_candles5m",
     `
-      SELECT symbol, datetime AS "timestamp", volume
-      FROM historical_candles5m
-      WHERE symbol = ANY($1)
-        AND datetime = $2::timestamp
-    `,
-    [expectedSymbols, istTarget],
-  );
-
-  const candles5mRes = await safeQuery(
-    pool,
-    "historical_candles5m",
-    `
       SELECT symbol, timestamp, volume
       FROM historical_candles5m
       WHERE symbol = ANY($1)
@@ -162,9 +150,8 @@ async function main() {
 
   const readiness = new Map();
   [
-    ["Candles", validRows(candlesRes.rows)],
+    ["candles", validRows(candlesRes.rows)],
     ["historical_candles5m", validRows(historicalRes.rows)],
-    ["historical_candles5m", validRows(candles5mRes.rows)],
   ].forEach(([source, rows]) => {
     rows.forEach((row) => {
       if (expectedSet.has(row.symbol) && !readiness.has(row.symbol)) {
@@ -183,10 +170,10 @@ async function main() {
 
   const latestBucketsRes = await safeQuery(
     pool,
-    '"Candles" latest buckets',
+    "candles latest buckets",
     `
       SELECT "timestamp", COUNT(DISTINCT symbol)::int AS symbol_count
-      FROM "Candles"
+      FROM candles
       WHERE exchange = 'NSE'
         AND interval = 'FIVE_MINUTE'
         AND symbol = ANY($1)
@@ -235,6 +222,6 @@ main()
   .finally(async () => {
     try {
       await closeDB();
-    } catch (_) {}
+    } catch (_) { }
     process.exit();
   });

@@ -282,7 +282,8 @@ async function repairRequestedLastDayMissingCandles({
     const session = getNseSessionForDate(requestedDate);
     if (!session) return dbCandles;
 
-    const expectedNow = new Date(toDate);
+    // const expectedNow = new Date(toDate);
+    const expectedNow = new Date(Math.min(new Date(toDate).getTime(), Date.now()));
     const expectedSlots = getExpectedIntradaySlots(
         requestedDate,
         intervalMinutes,
@@ -565,7 +566,7 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
         const skipMissingDayRepair = skipInlineRepair || options?.skipMissingDayRepair === true;
         const isOption = extraInfo !== null || exchange === "NFO" || exchange === "BFO";
         const ModelToUse = (isOption && extraInfo) ? OptionChain : Candle;
-        
+
         console.log(`[dbService] Fetching ${symbol} | Exchange: ${exchange} | isOption: ${isOption} | Model: ${ModelToUse?.name} | forceApi: ${forceApi}`);
 
         // Default to last 30 days if no dates provided
@@ -623,15 +624,15 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
         if (!forceApi && dbCandles.length > 0) {
             const diffMs = new Date(toDate) - new Date(fromDate);
             const rangeDays = diffMs / (1000 * 60 * 60 * 24);
-            
+
             const intervalInMinutes = {
                 "ONE_MINUTE": 1, "THREE_MINUTE": 3, "FIVE_MINUTE": 5,
                 "TEN_MINUTE": 10, "FIFTEEN_MINUTE": 15, "THIRTY_MINUTE": 30,
                 "ONE_HOUR": 60, "ONE_DAY": 1440 // 1 candle per day
             }[interval] || 1;
 
-            const marketHoursPerDay = interval === "ONE_DAY" ? 24 : 6.25; 
-            const expectedCandlesPerDay = interval === "ONE_DAY" ? (5/7) : (marketHoursPerDay * 60) / intervalInMinutes;
+            const marketHoursPerDay = interval === "ONE_DAY" ? 24 : 6.25;
+            const expectedCandlesPerDay = interval === "ONE_DAY" ? (5 / 7) : (marketHoursPerDay * 60) / intervalInMinutes;
             const expectedCount = Math.max(1, Math.floor(rangeDays * expectedCandlesPerDay) * 0.6); // 60% threshold to prevent unnecessary API fetches for holidays
 
             const lastCandle = dbCandles[dbCandles.length - 1];
@@ -642,9 +643,9 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
             const gapHours = (effectiveTargetTs - lastTs) / (1000 * 60 * 60);
 
             const isToday = targetTs.toDateString() === new Date().toDateString();
-            
+
             const isMarketOpen = isExchangeOpenNow(exchange);
-            
+
             // If today and market is open: We should only use the DB if the gap is LESS THAN the interval duration.
             const maxAllowedGapHours = (intervalInMinutes * 1.5) / 60;
             const gapThreshold = isToday ? (isMarketOpen ? maxAllowedGapHours : 0.5) : 24;
@@ -652,7 +653,7 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
             // If we have records and they are fresh enough OR we met the count threshold
             if ((dbCandles.length >= expectedCount && gapHours < gapThreshold) || (rangeDays < 0.1 && dbCandles.length > 0)) {
                 console.log(`[DB Cache] Serving ${dbCandles.length} records from ${ModelToUse.name} for ${symbol} (Gap: ${gapHours.toFixed(1)}h, Threshold: ${gapThreshold}h)`);
-                
+
                 const finalData = dbCandles.map(c => {
                     const d = c.toJSON ? c.toJSON() : c;
                     return { ...d, time: Math.floor(new Date(d.timestamp).getTime() / 1000) };
@@ -667,14 +668,14 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
                 });
 
                 const gapFilledData = fillIntradayGaps(responseData, interval, exchange, fromDate, toDate);
-                return { 
-                    source: "database", 
+                return {
+                    source: "database",
                     data: gapFilledData,
-                    raw_response: null 
+                    raw_response: null
                 };
             }
             console.log(`[DB Cache] Gap too large (${gapHours.toFixed(1)}h) for ${symbol}.`);
-            
+
             // Auto-fill is globally disabled for chart requests unless forceApi is strictly true
             if (!forceApi) {
                 console.log(`[DB Cache] Auto-fill DISABLED. Returning ${dbCandles.length} records for ${symbol} directly from DB.`);
@@ -695,10 +696,10 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
             }
 
             console.log(`[DB Cache] Falling back to API because forceApi is true.`);
-            
+
             // Also ensure we don't have a massive gap at the START (e.g. user requested Oct 2024 but DB starts at May 2025)
             const hasStartGap = dbCandles.length > 0 && (new Date(dbCandles[0].timestamp).getTime() > new Date(fromDate).getTime() + (24 * 60 * 60 * 1000));
-            
+
             // If market is closed and DB has at least some data AND the missing gap is very small (< 15 mins), serve from DB to avoid queue blockage
             if (!isMarketOpen && dbCandles.length > 10 && gapHours < 0.25 && !hasStartGap) {
                 console.log(`[DB Cache] Market is CLOSED (Gap: ${gapHours.toFixed(1)}h) — skipping API, serving existing ${dbCandles.length} records for ${symbol}`);
@@ -738,8 +739,8 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
         }
 
         // 2. Fallback to Dhan API
-        console.log(`[API Fallback] Fetching ${symbol} from Dhan (${exchange})... Threshold not met (Got ${dbCandles.length}, need ~${Math.floor(((new Date(toDate) - new Date(fromDate)) / (1000 * 60 * 60 * 24)) * (interval === "ONE_DAY" ? 5/7 : 1) * 0.7)})`);
-        
+        console.log(`[API Fallback] Fetching ${symbol} from Dhan (${exchange})... Threshold not met (Got ${dbCandles.length}, need ~${Math.floor(((new Date(toDate) - new Date(fromDate)) / (1000 * 60 * 60 * 24)) * (interval === "ONE_DAY" ? 5 / 7 : 1) * 0.7)})`);
+
         const maxDaysMap = {
             "ONE_MINUTE": 14, "THREE_MINUTE": 30, "FIVE_MINUTE": 45,
             "TEN_MINUTE": 45, "FIFTEEN_MINUTE": 60, "THIRTY_MINUTE": 60,
@@ -750,7 +751,7 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
         // We will fetch the full range from fromDate to toDate.
         // Merging and deduplication is handled below.
         const finalEndDate = new Date(toDate);
-        
+
         let currentStartDate = new Date(fromDate);
         const intervalInMinutes = INTERVAL_MINUTES[interval] || 1;
         let overlapWindowStartTs = null;
@@ -775,14 +776,14 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
                 // re-fetch some DB data, but since we use upsert, it's safe.
             }
         }
-        
+
         console.log(`[API Fallback] Fetching missing range from ${currentStartDate.toISOString()} to ${finalEndDate.toISOString()}`);
 
         let allCandles = [...dbCandles.map(c => {
             const d = c.toJSON ? c.toJSON() : c;
             return [d.timestamp, d.open, d.high, d.low, d.close, d.volume];
-        })]; 
-        
+        })];
+
         // Ensure initial data is sorted
         allCandles.sort((a, b) => new Date(a[0]).getTime() - new Date(b[0]).getTime());
 
@@ -810,7 +811,7 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
 
             let currentChunkEndDate = new Date(currentStartDate);
             currentChunkEndDate.setDate(currentChunkEndDate.getDate() + maxDaysPerChunk);
-            
+
             // If the chunk overlaps with existing DB data, cap it at the start of the DB data
             if (!forceApi && dbCandles.length > 0) {
                 const firstDbTs = new Date(dbCandles[0].timestamp);
@@ -818,14 +819,14 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
                     currentChunkEndDate = new Date(firstDbTs.getTime());
                 }
             }
-            
+
             if (currentChunkEndDate > finalEndDate) currentChunkEndDate = new Date(finalEndDate);
 
             const isMCX = exchange === "MCX";
             const isToday = currentChunkEndDate.toDateString() === new Date().toDateString();
             const now = new Date();
             const currentTimeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-            
+
             const fStr = formatDate(currentStartDate, isMCX ? "09:00" : "09:15", interval);
             let effectiveEndTime = isMCX ? "23:30" : "15:15";
             if (!isMCX) {
@@ -840,7 +841,7 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
             const tStr = formatDate(currentChunkEndDate, effectiveEndTime, interval);
 
             console.log(`[Dhan API] Requesting ${symbol} (${token}) | Interval: ${interval} | From: ${fStr} | To: ${tStr}`);
-            
+
             try {
                 // Use the global queued API caller to prevent rate-limit floods
                 const apiPromise = queuedApiCall({
@@ -851,7 +852,7 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
                     todate: tStr
                 });
 
-                const timeoutPromise = new Promise((_, reject) => 
+                const timeoutPromise = new Promise((_, reject) =>
                     setTimeout(() => reject(new Error("Dhan API Timeout")), 20000)
                 );
 
@@ -898,8 +899,8 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
             console.log(`[API Result] Returning ${allCandles.length} candles for ${symbol}`);
         } else if (dbCandles.length > 0) {
             console.log(`[DB Fallback] API returned nothing, returning existing ${dbCandles.length} DB records for ${symbol}`);
-            return { 
-                source: "database_fallback", 
+            return {
+                source: "database_fallback",
                 data: dbCandles.map(c => {
                     const d = c.toJSON ? c.toJSON() : c;
                     return { ...d, time: Math.floor(new Date(d.timestamp).getTime() / 1000) };
@@ -923,16 +924,16 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
                 .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime())
                 .map(item => [item.timestamp.getTime(), item])
         ).values());
-        
+
         // --- SORT AND MARKET HOURS FILTERING ---
         const sortedData = uniqueData.sort((a, b) => a.timestamp - b.timestamp);
 
         const filteredData = sortedData.filter(c => isIntradayTimestampAllowed(c.timestamp, exchange, interval));
-                // NSE / BSE / NFO / BFO — 15:25 is the last valid intraday candle marker
+        // NSE / BSE / NFO / BFO — 15:25 is the last valid intraday candle marker
 
         if (filteredData?.length > 0 && exchange !== "MCX") {
-            await ModelToUse.bulkCreate(filteredData, { 
-                updateOnDuplicate: ['open', 'high', 'low', 'close', 'volume'] 
+            await ModelToUse.bulkCreate(filteredData, {
+                updateOnDuplicate: ['open', 'high', 'low', 'close', 'volume']
             });
             console.log(`[API Fallback] Saved/Updated ${filteredData.length} records in ${ModelToUse.name} for ${symbol}`);
         }
@@ -1013,13 +1014,13 @@ function fillIntradayGaps(candles, interval, exchange, fromDate, toDate) {
     const sortedCandles = [...candles].sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
     const fromTs = fromDate ? new Date(fromDate).getTime() : null;
     const toTs = toDate ? new Date(toDate).getTime() : null;
-    
+
     const currentSec = Math.floor(Date.now() / 1000);
     const filtered = [];
-    
+
     for (let i = 0; i < sortedCandles.length; i++) {
         const c = normalizeCandleTime(sortedCandles[i]);
-        
+
         // 1. Don't include future candles
         if (c.time > currentSec) continue;
         if (!isIntradayTimestampAllowed(c.timestamp, exchange, interval)) continue;
@@ -1037,8 +1038,8 @@ function fillIntradayGaps(candles, interval, exchange, fromDate, toDate) {
 
         // 2.5 Skip known market holidays (e.g. Muharram 26 June 2026)
         const NSE_HOLIDAYS_2026 = [
-            "2026-01-26", "2026-03-03", "2026-03-24", "2026-04-03", "2026-04-14", 
-            "2026-04-20", "2026-05-01", "2026-06-26", "2026-08-15", "2026-08-27", 
+            "2026-01-26", "2026-03-03", "2026-03-24", "2026-04-03", "2026-04-14",
+            "2026-04-20", "2026-05-01", "2026-06-26", "2026-08-15", "2026-08-27",
             "2026-10-02", "2026-10-19", "2026-11-08", "2026-11-23", "2026-12-25"
         ];
         if (false && NSE_HOLIDAYS_2026.includes(dateStr)) continue;
@@ -1062,7 +1063,7 @@ function fillIntradayGaps(candles, interval, exchange, fromDate, toDate) {
         ) {
             continue; // Skip ALL zero-volume flat candles, not just duplicates
         }
-        
+
         filtered.push(c);
     }
 
@@ -1087,9 +1088,9 @@ async function getCandlesWithCache(symbol, token, exchange, interval, fromDate, 
     if (options?.skipPlaceholderRepair) cacheOptions.push("skipPlaceholderRepair");
     const cacheOptionsKey = cacheOptions.join("-");
     const cacheKey = `${symbol}_${interval}_${normFrom}_${normTo}_${exchange}_${Boolean(extraInfo)}_${forceApi}_${cacheOptionsKey}`;
-    
+
     console.log(`[dbService] Request cacheKey: ${cacheKey}`);
-    
+
     if (inFlightRequests.has(cacheKey)) {
         console.log(`[dbService] Coalescing concurrent request for ${cacheKey}`);
         return inFlightRequests.get(cacheKey);

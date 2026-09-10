@@ -30,7 +30,7 @@ function initDB() {
     try {
       // Connect to verify the connection works
       const client = await pool.connect();
-      
+
       // const createTableQuery = `
       //   CREATE TABLE IF NOT EXISTS historical_candles5m (
       //     id SERIAL PRIMARY KEY,
@@ -93,17 +93,6 @@ function initDB() {
           timestamp TIMESTAMP NOT NULL,
           UNIQUE(symbol, timestamp)
         );
-        CREATE TABLE IF NOT EXISTS historical_candles5m (
-          id SERIAL PRIMARY KEY,
-          symbol VARCHAR NOT NULL,
-          datetime TIMESTAMP NOT NULL,
-          open NUMERIC NOT NULL,
-          high NUMERIC NOT NULL,
-          low NUMERIC NOT NULL,
-          close NUMERIC NOT NULL,
-          volume BIGINT NOT NULL,
-          UNIQUE(symbol, datetime)
-        );
         CREATE INDEX IF NOT EXISTS idx_historical_candles5m_symbol ON historical_candles5m(symbol);
 
         CREATE TABLE IF NOT EXISTS symbol_payloads (
@@ -120,7 +109,7 @@ function initDB() {
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
       `;
-      
+
       await client.query(createTableQuery);
       client.release();
       resolve();

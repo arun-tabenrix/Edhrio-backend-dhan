@@ -39,7 +39,7 @@ async function main() {
     const [distinctResult] = await sequelize.query("SELECT COUNT(DISTINCT symbol) AS symbols FROM historical_candles5m");
     console.log("[Backfill] Distinct symbols in 'historical_candles5m':", distinctResult[0].symbols);
 
-    const [sample] = await sequelize.query("SELECT id, symbol, to_char(timestamp, 'YYYY-MM-DD HH24:MI:SS') AS datetime_ist, open, high, low, close, volume FROM historical_candles5m ORDER BY datetime DESC LIMIT 10");
+    const [sample] = await sequelize.query("SELECT id, symbol, to_char(timestamp, 'YYYY-MM-DD HH24:MI:SS') AS datetime_ist, open, high, low, close, volume FROM historical_candles5m ORDER BY timestamp DESC LIMIT 10");
     console.log("[Backfill] Sample recent IST rows in 'historical_candles5m':", sample);
 
     process.exit(0);

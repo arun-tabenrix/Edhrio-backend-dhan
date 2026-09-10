@@ -9,23 +9,6 @@ const { startPostMarketCandleRepair } = require('./postMarketCandleRepairService
 function startSchedulers() {
     startPostMarketCandleRepair();
 
-    // 0. Schedule 09:15 AM candle insertion/repair job at exactly 09:20:10 IST
-    const cron = require('node-cron');
-    cron.schedule('10 20 9 * * *', async () => {
-        console.log('[Scheduler] 09:20:10 IST - Triggering 09:15 AM 5-minute candle insertion job...');
-        try {
-            const { runPostMarketCandleRepair } = require('./postMarketCandleRepairService');
-            const { getIstPartsFromMs } = require('./marketCalendar');
-            const dateStr = getIstPartsFromMs(Date.now()).dateStr;
-            await runPostMarketCandleRepair(dateStr, { force: true });
-            console.log('[Scheduler] 09:15 AM 5-minute candles successfully inserted into DB!');
-        } catch (err) {
-            console.error('[Scheduler Error] 09:20:10 candle insertion failed:', err.message);
-        }
-    }, {
-        timezone: 'Asia/Kolkata'
-    });
-
     // 1. Save Aggregated Candles to DB every 60 seconds (Only if market is open)
     setInterval(async () => {
         if (!isAnyMarketOpen()) return; // Skip during off-hours

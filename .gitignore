@@ -10,3 +10,6 @@ logs/
 
 # Secrets
 dhan_token.json
+
+# File for 09:15 AM opening candle
+/scripts/ingest_0915_opening_candle.js

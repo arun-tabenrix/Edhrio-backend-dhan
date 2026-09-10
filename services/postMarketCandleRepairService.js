@@ -272,27 +272,17 @@ function startPostMarketCandleRepair() {
 
     if (timer) return;
 
-    // Cron expression runs every 5 minutes starting at 3:30 PM (15:30) through 5:59 PM (17:59) Monday through Friday.
-    timer = [
-        cron.schedule('30-55/5 15 * * 1-5', () => {
-            runPostMarketCandleRepair().catch(err => {
-                console.error('[PostMarketRepair] Scheduled run failed:', err.message);
-            });
-        }, {
-            scheduled: true,
-            timezone: "Asia/Kolkata"
-        }),
-        cron.schedule('*/5 16,17 * * 1-5', () => {
-            runPostMarketCandleRepair().catch(err => {
-                console.error('[PostMarketRepair] Scheduled run failed:', err.message);
-            });
-        }, {
-            scheduled: true,
-            timezone: "Asia/Kolkata"
-        })
-    ];
+    // Cron expression: Runs ONCE at exactly 15:30 IST (3:30 PM IST) Monday through Friday
+    timer = cron.schedule('0 30 15 * * 1-5', () => {
+        runPostMarketCandleRepair().catch(err => {
+            console.error('[PostMarketRepair] Scheduled run failed:', err.message);
+        });
+    }, {
+        scheduled: true,
+        timezone: "Asia/Kolkata"
+    });
 
-    console.log('[PostMarketRepair] Cron scheduler armed. Will run every 5m from 3:30 PM to 5:59 PM IST (Mon-Fri) to repair historical_candles5m.');
+    console.log('[PostMarketRepair] Cron scheduler armed. Will run ONCE at 3:30 PM IST (Mon-Fri) to repair historical_candles5m.');
 }
 
 module.exports = {

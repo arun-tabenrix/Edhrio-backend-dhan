@@ -630,7 +630,7 @@ const runDynamicScanner = async (req, res) => {
 
                             const db = require('../models');
                             const historicalDataDocs = await db.sequelize.query(
-                                "SELECT * FROM historical_candles5m WHERE symbol = :symbol AND datetime >= '2024-10-01 00:00:00' ORDER BY datetime ASC",
+                                "SELECT * FROM historical_candles5m WHERE symbol = :symbol AND timestamp >= '2024-10-01 00:00:00' ORDER BY timestamp ASC",
                                 {
                                     replacements: { symbol: symbol },
                                     type: db.sequelize.QueryTypes.SELECT
