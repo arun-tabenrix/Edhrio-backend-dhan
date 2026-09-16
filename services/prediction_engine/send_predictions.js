@@ -12,7 +12,7 @@ const { getNseSessionForDate, minutesToHHMM } = require("../marketCalendar");
 const EVENTS = require("../../constants/socketEvents");
 
 // THIS IS FOR SHUBAM BACKEND PYTHON INSTANCE.
-const PREDICT_URL = "http://13.207.78.205:8000/predict";
+const PREDICT_URL = process.env.PREDICT_URL;
 
 let LOG_FILE;
 let PAYLOAD_LOG;

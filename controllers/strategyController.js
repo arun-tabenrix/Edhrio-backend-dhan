@@ -219,7 +219,7 @@ const generateInternalBoslimCache = async (req, res) => {
 
 const forwardToPredict = async (req, res) => {
     try {
-        const targetUrl = req.query.url || 'http://13.207.78.205:8000/predict';
+        const targetUrl = req.query.url || process.env.PREDICT_URL;
         const fs = require('fs');
         const path = require('path');
         const axios = require('axios');

@@ -67,7 +67,7 @@ function logToFile(file, msg) {
 }
 
 const router = express.Router();
-const PREDICT_URL = "http://13.207.78.205:8000/predict";
+const PREDICT_URL = process.env.PREDICT_URL;
 
 const tokenCache = {};
 const ohlcvCache = {};
