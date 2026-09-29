@@ -1,5 +1,4 @@
 const store = require('./marketStore');
-const { getHistoricalCandle } = require('./angelOne');
 const { OptionChain } = require('../models');
 const smartApi = require('./smartApi');
 const { formatDate, getCandlesWithCache } = require('./dbService');

@@ -1,7 +1,6 @@
 const store = require('../services/marketStore');
 const smartApi = require('../services/smartApi');
 const { getCandlesWithCache, formatDate } = require('../services/dbService');
-const { getHistoricalCandle } = require('../services/angelOne');
 // const { syncFuturesHistory } = require('../services/futuresService');
 // const { EXPIRY_DAYS, NIFTY_200 } = require('../services/futuresConstants');
 

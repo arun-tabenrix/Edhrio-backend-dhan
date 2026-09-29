@@ -9,9 +9,9 @@ const csv = require("csv-parser");
 const { generate_payload } = require("../services/prediction_engine/calculate_parameters.js");
 const db = require("../services/prediction_engine/db");
 const tickCollector = require("../services/prediction_engine/tick-collector");
-const angelone = require("../services/prediction_engine/angelone-client");
 const store = require("../services/marketStore");
 const symbols = require("../services/prediction_engine/symbols.js");
+const smartApi = require("../services/smartApi");
 const {
   startPredictionEngine,
   readLatestPredictionStatus,
@@ -112,7 +112,7 @@ function isNseMarketOpenForGapFiller() {
   return minutes >= (9 * 60 + 15) && minutes <= (15 * 60 + 30);
 }
 
-function isAngelPermissionOrThrottleError(err) {
+function isDhanPermissionOrThrottleError(err) {
   const status = err?.response?.status ?? err?.status;
   const data = err?.response?.data ?? err?.data ?? {};
   const text = `${err?.message || ""} ${JSON.stringify(data || {})}`;
@@ -129,7 +129,7 @@ function isAngelPermissionOrThrottleError(err) {
     /rate/i.test(text);
 }
 
-const DIAG_SYMBOLS_14 = ['APOLLOHOSP','ASHOKLEY','ASIANPAINT','AUROPHARMA','BAJFINANCE','BAJAJHLDNG','BEL','BHARATFORG','BRITANNIA','CAMS','HDFCLIFE','IEX','MAZDOCK','TIINDIA'];
+const DIAG_SYMBOLS_14 = ['APOLLOHOSP', 'ASHOKLEY', 'ASIANPAINT', 'AUROPHARMA', 'BAJFINANCE', 'BAJAJHLDNG', 'BEL', 'BHARATFORG', 'BRITANNIA', 'CAMS', 'HDFCLIFE', 'IEX', 'MAZDOCK', 'TIINDIA'];
 
 function getStoreLiveTick(symbol, token) {
   const sym = String(symbol || "").toUpperCase();
@@ -147,7 +147,7 @@ function getStoreLiveTick(symbol, token) {
     if (!global.__diagGetStoreLogged[sym] && DIAG_SYMBOLS_14.includes(sym)) {
       global.__diagGetStoreLogged[sym] = true;
       const matchingKeys = Object.keys(store.latestMarketData || {}).filter(k => k.includes(sym));
-      console.warn(`[DIAG-getStore] ${sym} returns null | raw=${!!raw} live=${!!live} price=${price} latestMarketDataKeys=[${matchingKeys.join(';')||'NONE'}] tokenKey=${tokenKey}`);
+      console.warn(`[DIAG-getStore] ${sym} returns null | raw=${!!raw} live=${!!live} price=${price} latestMarketDataKeys=[${matchingKeys.join(';') || 'NONE'}] tokenKey=${tokenKey}`);
       if (!raw && !matchingKeys.length) console.warn(`[DIAG-getStore] ${sym} CAUSE: NOT in latestMarketData at all`);
       else if (!raw) console.warn(`[DIAG-getStore] ${sym} CAUSE: not at "${sym}:NSE" key, but found at: ${matchingKeys.join(';')}`);
     }
@@ -213,7 +213,7 @@ function processGlobalTickForOhlcv(sym, price, vol, currentBucketTime) {
   if (!ohlcvCache[sym] || ohlcvCache[sym].bucketTime !== currentBucketTime) {
     if (ohlcvCache[sym]) {
       const oldBucket = ohlcvCache[sym];
-      
+
       // Write to historical_candles5m — independent of CSV logic
       // if (Number(oldBucket.volume) > 1) {
       //   // [DIAG] Log finalized candle upsert for 14 symbols
@@ -311,7 +311,15 @@ router.all("/predict-ondemand", async (req, res) => {
           try {
             const token = symbols[symbol];
             if (token) {
-              const hist = await angelone.fetchHistoricalCandles(symbol, token, "FIVE_MINUTE", fromDateStr, toDateStr);
+              const hist = await smartApi.getCandleData({
+                exchange: "NSE",
+                symboltoken: token,
+                interval: "FIVE_MINUTE",
+                fromdate: fromDateStr,
+                todate: toDateStr,
+                symbol: symbol
+              });
+              // angelone.fetchHistoricalCandles(symbol, token, "FIVE_MINUTE", fromDateStr, toDateStr);
               if (hist && hist.data) {
                 for (const candle of hist.data) {
                   const candleDate = new Date(candle[0]);
@@ -618,10 +626,10 @@ async function startGlobalTickCollector() {
   global.lastWrittenTimestamp = global.lastWrittenTimestamp || {};
 
   // DIAG: Check subscription/availability of known problematic symbols
-  const diagSymbols = ['APOLLOHOSP','ASHOKLEY','ASIANPAINT','AUROPHARMA','BAJFINANCE','BAJAJHLDNG','BEL','BHARATFORG','BRITANNIA','CAMS','HDFCLIFE','IEX','MAZDOCK','TIINDIA'];
+  const diagSymbols = ['APOLLOHOSP', 'ASHOKLEY', 'ASIANPAINT', 'AUROPHARMA', 'BAJFINANCE', 'BAJAJHLDNG', 'BEL', 'BHARATFORG', 'BRITANNIA', 'CAMS', 'HDFCLIFE', 'IEX', 'MAZDOCK', 'TIINDIA'];
   console.log(`[DIAG-GTC] Checking ${diagSymbols.length} known symbols (total validSymbols=${validSymbols.length})...`);
   const stocksNames = (store.stocks || []).map(s => s.name);
-  const stocksInfo = (store.stocks || []).map(s => ({name: s.name, token: s.token, seg: s.segment}));
+  const stocksInfo = (store.stocks || []).map(s => ({ name: s.name, token: s.token, seg: s.segment }));
   diagSymbols.forEach(sym => {
     const tok = symbols[sym];
     const inStocks = stocksNames.includes(sym);
@@ -629,7 +637,7 @@ async function startGlobalTickCollector() {
     const lmdKey = `${sym}:NSE`;
     const hasLMD = !!(store.latestMarketData || {})[lmdKey];
     const liveTick = getStoreLiveTick(sym, tok);
-    console.log(`[DIAG-GTC] ${sym}: token=${tok} inStocks=${inStocks} seg=${entry?.seg||'N/A'} subTokens=${entry?.token? (store.subscribedTokens||new Set()).has(entry.token) : 'N/A'} hasLMD=${hasLMD} liveTick=${!!liveTick}`);
+    console.log(`[DIAG-GTC] ${sym}: token=${tok} inStocks=${inStocks} seg=${entry?.seg || 'N/A'} subTokens=${entry?.token ? (store.subscribedTokens || new Set()).has(entry.token) : 'N/A'} hasLMD=${hasLMD} liveTick=${!!liveTick}`);
     if (!hasLMD && store.latestMarketData) {
       const matchingKeys = Object.keys(store.latestMarketData).filter(k => k.includes(sym));
       if (matchingKeys.length > 0) {
@@ -674,7 +682,7 @@ async function startGlobalTickCollector() {
       if (restCooldownActive && Date.now() - lastGlobalTickCooldownLogAt > 30000) {
         lastGlobalTickCooldownLogAt = Date.now();
         console.log(
-          `[GlobalTickCollector] Angel One REST cooldown active (${Math.ceil(restCooldownMs / 1000)}s left). ` +
+          `[GlobalTickCollector] DhanHQ REST cooldown active (${Math.ceil(restCooldownMs / 1000)}s left). ` +
           "Continuing with websocket/live-store ticks."
         );
       }
@@ -695,9 +703,9 @@ async function startGlobalTickCollector() {
                 global.__diagMissingRest[item.symbol] = Date.now();
                 const sym = item.symbol.toUpperCase();
                 const raw = store.latestMarketData?.[`${sym}:NSE`] || store.latestMarketData?.[sym];
-                const live = store.liveCandles?.[String(item.token).replace(/\"/g,'').trim()];
+                const live = store.liveCandles?.[String(item.token).replace(/\"/g, '').trim()];
                 const matchingKeys = Object.keys(store.latestMarketData || {}).filter(k => k.includes(sym));
-                console.warn(`[DIAG-TC-loop] ${item.symbol} → missingForRest | raw=${!!raw} live=${!!live} lmdKeys=${matchingKeys.join(';')||'NONE'}`);
+                console.warn(`[DIAG-TC-loop] ${item.symbol} → missingForRest | raw=${!!raw} live=${!!live} lmdKeys=${matchingKeys.join(';') || 'NONE'}`);
               }
               missingForRest.push(item);
             }
@@ -712,7 +720,7 @@ async function startGlobalTickCollector() {
             const allMissing = chunks.flat().filter(item => !getStoreLiveTick(item.symbol, item.token));
             const missing14 = allMissing.filter(m => DIAG_SYMBOLS_14.includes(m.symbol));
             if (allMissing.length > 0) {
-              console.warn(`[GlobalTickCollector] DIAG: ${allMissing.length}/${chunks.flat().length} symbols missing on first pass. Missing 14: ${missing14.map(m=>m.symbol).join(',')||'NONE'} | All: ${allMissing.map(m => m.symbol).join(', ')}`);
+              console.warn(`[GlobalTickCollector] DIAG: ${allMissing.length}/${chunks.flat().length} symbols missing on first pass. Missing 14: ${missing14.map(m => m.symbol).join(',') || 'NONE'} | All: ${allMissing.map(m => m.symbol).join(', ')}`);
             } else {
               console.log(`[GlobalTickCollector] DIAG: All ${chunks.flat().length} symbols have live data on first pass.`);
             }
@@ -723,22 +731,30 @@ async function startGlobalTickCollector() {
           }
 
           const tokens = missingForRest.map(item => item.token);
-          const response = await angelone.fetchMarketDataBatch(tokens);
+          // const response = await angelone.fetchMarketDataBatch(tokens);
+          // Call DhanHQ market quote API via smartApi
+          const response = await smartApi.marketData({
+            exchangeTokens: {
+              NSE: tokens
+            }
+          });
           consecutiveGlobalTickFailures = 0;
 
           if (response && response.status && response.data && response.data.fetched) {
             for (const item of response.data.fetched) {
-              const symbolObj = missingForRest.find(c => c.token === item.symbolToken);
+              const symbolObj = missingForRest.find(c => String(c.token) === String(item.symbolToken || item.token));
               if (!symbolObj) continue;
               const sym = symbolObj.symbol;
 
-              const price = item.ltp;
-              const vol = parseInt(item.lastTradeQty, 10) || 0;
+              // const price = item.ltp;
+              // const vol = parseInt(item.lastTradeQty, 10) || 0;
+              const price = Number(item.ltp || item.last_price || 0);
+              const vol = parseInt(item.lastTradeQty || item.volume || 0, 10) || 0;
               processGlobalTickForOhlcv(sym, price, vol, currentBucketTime);
             }
           }
         } catch (e) {
-          if (isAngelPermissionOrThrottleError(e)) {
+          if (isDhanPermissionOrThrottleError(e)) {
             consecutiveGlobalTickFailures += 1;
             const cooldownMs = consecutiveGlobalTickFailures >= GLOBAL_TICK_REST_FAILURES_BEFORE_LONG_PAUSE
               ? GLOBAL_TICK_REST_AUTH_PAUSE_MS
@@ -746,7 +762,7 @@ async function startGlobalTickCollector() {
             globalTickCooldownUntil = Date.now() + cooldownMs;
             const status = e?.response?.status ?? e?.status ?? "n/a";
             console.warn(
-              `[GlobalTickCollector] Angel One REST quote rejected missing-symbol batch (status=${status}). ` +
+              `[GlobalTickCollector] DhanHQ REST quote rejected missing-symbol batch (status=${status}). ` +
               `Using websocket ticks where available; cooling REST polling ${Math.ceil(cooldownMs / 1000)}s before retry.`
             );
             break;
@@ -821,7 +837,15 @@ async function startBackgroundGapFiller() {
               if (fromDateStr < toDateStr) {
                 const token = symbols[symbol];
                 if (token) {
-                  const hist = await angelone.fetchHistoricalCandles(symbol, token, "FIVE_MINUTE", fromDateStr, toDateStr);
+                  const hist = await smartApi.getCandleData({
+                    exchange: "NSE",
+                    symboltoken: token,
+                    interval: "FIVE_MINUTE",
+                    fromdate: fromDateStr,
+                    todate: toDateStr,
+                    symbol: symbol
+                  });
+                  // angelone.fetchHistoricalCandles(symbol, token, "FIVE_MINUTE", fromDateStr, toDateStr);
                   if (hist && hist.data) {
                     for (const candle of hist.data) {
                       const candleDate = new Date(candle[0]);
@@ -879,7 +903,7 @@ async function startBackgroundGapFiller() {
   (async function loop() {
     while (true) {
       if (!PREDICTION_GAP_FILLER_DURING_MARKET_ENABLED && isNseMarketOpenForGapFiller()) {
-        console.log("[BackgroundGapFiller] Market is open. Skipping historical gap fill to protect Angel One live feed limits.");
+        console.log("[BackgroundGapFiller] Market is open. Skipping historical gap fill to protect DhanHQ live feed limits.");
         await new Promise(r => setTimeout(r, 15 * 60 * 1000));
         continue;
       }

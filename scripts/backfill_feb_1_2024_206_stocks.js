@@ -231,7 +231,7 @@ async function fetchCandleChunk(stock, interval, fromDateTime, toDateTime, attem
         todate: toDateTime,
     };
 
-    console.log(`[AngelOne] ${stock.name} (${stock.token}) ${interval} ${fromDateTime} -> ${toDateTime} attempt=${attempt}`);
+    console.log(`[DhanHQ] ${stock.name} (${stock.token}) ${interval} ${fromDateTime} -> ${toDateTime} attempt=${attempt}`);
 
     let response;
     try {
@@ -255,18 +255,18 @@ async function fetchCandleChunk(stock, interval, fromDateTime, toDateTime, attem
 
     if ((invalidToken || rateLimited || !response?.status) && attempt < MAX_API_RETRIES) {
         if (invalidToken) {
-            console.warn(`[AngelOne] ${stock.name}: token invalid/expired, refreshing login...`);
+            console.warn(`[DhanHQ] ${stock.name}: token invalid/expired, refreshing login...`);
             await login(true);
         }
 
         const backoffMs = rateLimited ? attempt * 3500 : attempt * 1500;
-        console.warn(`[AngelOne] ${stock.name}: retrying after ${backoffMs}ms. Response=${JSON.stringify(response)}`);
+        console.warn(`[DhanHQ] ${stock.name}: retrying after ${backoffMs}ms. Response=${JSON.stringify(response)}`);
         await sleep(backoffMs);
         return fetchCandleChunk(stock, interval, fromDateTime, toDateTime, attempt + 1);
     }
 
     if (!response?.status || !Array.isArray(response.data)) {
-        throw new Error(`Angel One returned no valid data: ${JSON.stringify(response)}`);
+        throw new Error(`DhanHQ returned no valid data: ${JSON.stringify(response)}`);
     }
 
     return response.data;

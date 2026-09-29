@@ -1,13 +1,10 @@
 const fs = require('fs');
 const path = require('path');
 const csv = require('csv-parser');
-const { generate_payload } = require('./calculate_parameters.js');
-const angelone = require('./angelone-client.js');
+const smartApi = require('../smartApi');
+const store = require('../marketStore');
 const db = require('./db');
-// BEFORE
-//const { getNseSessionForDate, timeToMinutes } = require('../marketCalendar');
-//AFTER
-const { getNseSessionForDate,  minutesToHHMM, timeToMinutes } = require('../marketCalendar');
+const { getNseSessionForDate, minutesToHHMM, timeToMinutes, isNseTradingDate } = require('../marketCalendar');
 
 // DB query replaces HIST_FOLDER
 const PREDICTION_INTERVAL_MINUTES = 5;
@@ -124,9 +121,16 @@ async function sleep(ms) {
 async function fetchWithRetry(symbol, token, interval, fromDateStr, toDateStr, retries = 3) {
     for (let i = 0; i < retries; i++) {
         try {
-            const hist = await angelone.fetchHistoricalCandles(symbol, token, interval, fromDateStr, toDateStr);
-            if (hist && hist.data) {
-                return hist;
+            const hist = await smartApi.getCandleData({
+                symbol,
+                token,
+                exchange: "NSE",
+                interval: interval || "FIVE_MINUTE",
+                fromDate: fromDateStr,
+                toDate: toDateStr
+            });
+            if (hist && (hist.data || Array.isArray(hist))) {
+                return { status: true, data: Array.isArray(hist) ? hist : hist.data };
             }
         } catch(e) {
             console.log(`[Attempt ${i+1}/${retries}] Failed to fetch ${symbol}: ${e.message}`);
@@ -168,7 +172,7 @@ async function fillGapForSymbol(symbol, rawData, toDateStr) {
   if (fromDateStr >= toDateStr) return rawData;
   
   try {
-    const token = await angelone.getTokenForSymbol(symbol);
+    const token = store.symbolToTokenMaster?.[symbol] || (store.stocks || []).find(s => s.name === symbol)?.token;
     if (!token) return rawData;
     
     // Robust Fetcher with Retries
@@ -270,6 +274,10 @@ async function updateHistoricalCandles(symbols, targetDateStr) {
     const now = new Date();
     const pad = n => String(n).padStart(2, '0');
     const maxToDateSession = getNseSessionForDate(targetDateStr);
+    if (!maxToDateSession) {
+        console.log(`[PHASE 1] Target date ${targetDateStr} is a non-trading day (Weekend / Holiday). Skipping historical candle update.`);
+        return;
+    }
     const maxToDateLastStart = maxToDateSession.closeMinutes - PREDICTION_INTERVAL_MINUTES;
     const maxToDateStr = `${targetDateStr} ${minutesToHHMM(maxToDateLastStart)}`;
 
@@ -297,6 +305,11 @@ async function performCalculations() {
     const pad = n => String(n).padStart(2, '0');
     const targetDateStr = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
     // const targetDateStr = "2026-07-31";
+
+    if (!isNseTradingDate(targetDateStr)) {
+        console.log(`[Post-Market Engine] Today (${targetDateStr}) is an NSE non-trading day. Skipping post-market calculations.`);
+        return;
+    }
 
     // PHASE 1: Always update historical_candles5m for ALL symbols first
     await updateHistoricalCandles(symbols, targetDateStr);
@@ -336,16 +349,22 @@ async function loop() {
         const alreadyProcessedToday = (lastProcessedDate === currentDateStr);
         
         if (isPastTriggerTime && !alreadyProcessedToday) {
-            console.log(`\n=================================================`);
-            console.log(`[${now.toLocaleTimeString()}] Triggering Post-Market Calculations!`);
-            console.log(`=================================================`);
-            
-            try {
-                await performCalculations();
-                lastProcessedDate = currentDateStr; // Mark as done for today in memory
-                fs.writeFileSync(LAST_RUN_FILE, currentDateStr); // Save it so restarts don't re-trigger
-            } catch (err) {
-                console.error("Error during calculations:", err);
+            if (!isNseTradingDate(currentDateStr)) {
+                console.log(`[Post-Market Engine] 🌙 Today (${currentDateStr}) is a non-trading day (Weekend / Holiday). Post-market calculations skipped.`);
+                lastProcessedDate = currentDateStr;
+                try { fs.writeFileSync(LAST_RUN_FILE, currentDateStr); } catch (e) {}
+            } else {
+                console.log(`\n=================================================`);
+                console.log(`[${now.toLocaleTimeString()}] Triggering Post-Market Calculations!`);
+                console.log(`=================================================`);
+                
+                try {
+                    await performCalculations();
+                    lastProcessedDate = currentDateStr; // Mark as done for today in memory
+                    fs.writeFileSync(LAST_RUN_FILE, currentDateStr); // Save it so restarts don't re-trigger
+                } catch (err) {
+                    console.error("Error during calculations:", err);
+                }
             }
         }
         

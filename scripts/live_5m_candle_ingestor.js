@@ -78,6 +78,12 @@ async function fetchAndInsertLive5mCandle(isManual = false, fetchFullDay = false
     let targetDatetimeStr = null;
     const todayDateStr = formatISTString(startNow).split(' ')[0];
 
+    const { isNseTradingDate } = require("../services/marketCalendar");
+    if (!isManual && !isNseTradingDate(todayDateStr)) {
+        console.log(`[Live5m Guard] Today (${todayDateStr}) is an NSE Trading Holiday / non-trading day. Skipping execution.`);
+        return;
+    }
+
     if (!isManual && (currentTotalMin < marketOpen || currentTotalMin > marketClose)) {
         console.log(`[Live5m Guard] Outside market hours (${startNow.toLocaleTimeString('en-IN')}). Skipping cron execution.`);
         return;
@@ -217,7 +223,7 @@ async function fetchAndInsertLive5mCandle(isManual = false, fetchFullDay = false
         });
 
         if (missingStocks.length > 0) {
-            console.log(`\n[Live5m Retry Pass] 🔄 Retrying ${missingStocks.length} missing stock candles for target: ${targetDatetimeStr}...`);
+            console.log(`\n[Live5m Retry Pass] Retrying ${missingStocks.length} missing stock candles for target: ${targetDatetimeStr}...`);
             await sleep(1500);
 
             for (let i = 0; i < missingStocks.length; i++) {
@@ -262,12 +268,12 @@ async function fetchAndInsertLive5mCandle(isManual = false, fetchFullDay = false
                                 `, { replacements: { symbol, token: securityId, utcTimestamp, open, high, low, close, volume } });
 
                                 insertedCount++;
-                                console.log(`[DB INSERT RETRY] 💾 Recovered 'historical_candles5m' | Symbol: ${symbol.padEnd(12)} | Datetime: ${tickTimeStr}`);
+                                console.log(`[DB INSERT RETRY] Recovered 'historical_candles5m' | Symbol: ${symbol.padEnd(12)} | Datetime: ${tickTimeStr}`);
                             }
                         }
                     }
                 } catch (retryErr) {
-                    console.error(`[DB RETRY ERROR] ❌ Symbol: ${symbol} | Error:`, retryErr.message);
+                    console.error(`[DB RETRY ERROR] Symbol: ${symbol} | Error:`, retryErr.message);
                 }
 
                 if (i < missingStocks.length - 1) {

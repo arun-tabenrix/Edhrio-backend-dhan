@@ -13,7 +13,7 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: false
     },
     userId: {
-      type: DataTypes.STRING,
+      type: DataTypes.STRING(8),
       allowNull: true // Allow null for backward compatibility
     },
     signalType: DataTypes.STRING, // BUY, SELL, NONE

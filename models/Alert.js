@@ -27,7 +27,7 @@ module.exports = (sequelize, DataTypes) => {
     },
     active: { type: DataTypes.BOOLEAN, defaultValue: true },
     lastTriggeredAt: { type: DataTypes.DATE, allowNull: true },
-    userId: { type: DataTypes.UUID, allowNull: true }
+    userId: { type: DataTypes.STRING(8), allowNull: true }
   }, {
     sequelize,
     modelName: 'Alert',

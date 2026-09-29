@@ -2,8 +2,8 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { User } = require('../models');
 
-const JWT_SECRET = process.env.JWT_SECRET || '7fas89f789a7f89a798f7as89f7a8s9f';
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '1d';
+const JWT_SECRET = process.env.JWT_SECRET;
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN;
 
 function isDbConnectionError(error) {
     const text = `${error?.name || ''} ${error?.message || ''} ${error?.parent?.message || ''} ${error?.original?.message || ''}`;
@@ -29,10 +29,10 @@ function sendAuthError(res, action, error) {
     return res.status(500).json({ success: false, message: 'Internal server error', error: error.message });
 }
 
-// ✅ REGISTER
+// REGISTER
 const register = async (req, res) => {
     try {
-        if(!req.body || req.body.email =="" || req.body.password =="" || req.body.firstName =="" || req.body.lastName ==""){
+        if (!req.body || req.body.email == "" || req.body.password == "" || req.body.firstName == "" || req.body.lastName == "") {
             return res.status(400).json({ success: false, message: 'All fields are required' });
         }
         const { firstName, lastName, email, password, mobile } = req.body;
@@ -41,7 +41,7 @@ const register = async (req, res) => {
             return res.status(400).json({ success: false, message: 'Email and password are required' });
         }
 
-        const existingUser = await User.findOne({ where: { email: email.toLowerCase(),mobile:mobile } });
+        const existingUser = await User.findOne({ where: { email: email.toLowerCase(), mobile: mobile } });
         if (existingUser) {
             return res.status(409).json({ success: false, message: 'User and mobile with this email already exists' });
         }
@@ -49,16 +49,16 @@ const register = async (req, res) => {
         const hashedPassword = await bcrypt.hash(password, 12);
 
         const user = await User.create({
-            firstName:firstName,
-            lastName:lastName,
+            firstName: firstName,
+            lastName: lastName,
             email: email.toLowerCase(),
             password: hashedPassword,
-            mobile:mobile,
+            mobile: mobile,
             verified: false,
         });
 
         const token = jwt.sign(
-            { id: user.id, email: user.email },
+            { id: user.id },
             JWT_SECRET,
             { expiresIn: JWT_EXPIRES_IN }
         );
@@ -83,11 +83,11 @@ const register = async (req, res) => {
     }
 };
 
-// ✅ LOGIN
+// LOGIN
 const login = async (req, res) => {
     try {
 
-        if(!req.body || req.body.email =="" || req.body.password ==""){
+        if (!req.body || req.body.email == "" || req.body.password == "") {
             return res.status(400).json({ success: false, message: 'Email and password are required' });
         }
         const { email, password } = req.body;
@@ -107,7 +107,7 @@ const login = async (req, res) => {
         }
 
         const token = jwt.sign(
-            { id: user.id, email: user.email },
+            { id: user.id },
             JWT_SECRET,
             { expiresIn: JWT_EXPIRES_IN }
         );
@@ -124,7 +124,6 @@ const login = async (req, res) => {
                     email: user.email,
                     mobile: user.mobile,
                     verified: user.verified,
-                    rule: user.rule,
                 }
             }
         });
@@ -133,7 +132,7 @@ const login = async (req, res) => {
     }
 };
 
-// ✅ GET PROFILE (me)
+// GET PROFILE (me)
 const getProfile = async (req, res) => {
     try {
         const user = await User.findByPk(req.user.id, {

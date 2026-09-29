@@ -1,4 +1,3 @@
-const { getHistoricalCandle } = require('./angelOne');
 const store = require('./marketStore');
 
 const fetchGoldHistory = async (interval = "1m", days = 30) => {

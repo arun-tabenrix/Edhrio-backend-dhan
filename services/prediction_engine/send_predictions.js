@@ -8,7 +8,7 @@ const { AiTradeLog } = require("../../models");
 const { getIO } = require("../socket");
 const store = require("../marketStore");
 const { getRecentAggregatedLiveCandles } = require("../liveCandleUtils");
-const { getNseSessionForDate, minutesToHHMM } = require("../marketCalendar");
+const { getNseSessionForDate, isNseTradingDate, minutesToHHMM } = require("../marketCalendar");
 const EVENTS = require("../../constants/socketEvents");
 
 // THIS IS FOR SHUBAM BACKEND PYTHON INSTANCE.
@@ -2809,6 +2809,8 @@ async function evaluatePredictionSchedule(triggerSource = "cron_tick") {
 
   syncPersistedRunKey();
   maybeLogSchedulerHeartbeat(now, triggerSource);
+
+  if (!isNseTradingDate(istNow.dateStr)) return false;
 
   if (hasCompletedRunForSchedule(lastRunKey, istNow.dateStr, runSchedule)) return false;
   if (nowMs < scheduledMs) return false;

@@ -17,6 +17,7 @@ module.exports = {
     GET_ALL_STOCKS: "getAllStocks",                 // Request initial stock list
     SUBSCRIBE_OPTION_CHAIN: "subscribeOptionChain", // Subscribe to live option chain updates
     UNSUBSCRIBE_OPTION_CHAIN: "unsubscribeOptionChain",
+    UNSUBSCRIBE_INDICATOR: "unsubscribeIndicator",  // Unsubscribe / close indicator streaming
     GET_MASTER_WATCHLIST: "getMasterWatchlist",     // Request master watchlist data
     UPDATE_INDICATOR: "updateIndicator",            // Request dynamic indicator values
     GET_BACKTEST_DASHBOARD: "getBacktestDashboard", // Request backtest metrics
@@ -24,6 +25,7 @@ module.exports = {
     // --- OUTPUT EVENTS (Server to Client) ---
     BACKTEST_DASHBOARD_RESPONSE: "backtestDashboardResponse",
     UPDATE_INDICATOR_RESPONSE: "updateIndicatorResponse",
+    UNSUBSCRIBE_INDICATOR_RESPONSE: "unsubscribeIndicatorResponse",
     MASTER_WATCHLIST_RESPONSE: "masterWatchlistResponse",
     HISTORICAL_DATA_RESPONSE: "historicalDataResponse",
     HISTORICAL_DATA_ERROR: "historicalDataError",

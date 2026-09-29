@@ -15,7 +15,7 @@ async function login(force = false) {
     const accessToken = process.env.DHAN_ACCESS_TOKEN || "YOUR_DHAN_ACCESS_TOKEN";
 
     if (!clientId || clientId === "YOUR_DHAN_CLIENT_ID" || !accessToken || accessToken === "YOUR_DHAN_ACCESS_TOKEN") {
-      console.warn("[Dhan Auth] ⚠️ Warning: Dhan credentials are not updated in .env file yet.");
+      console.warn("[Dhan Auth] Warning: Dhan credentials are not updated in .env file yet.");
     }
 
     try {
