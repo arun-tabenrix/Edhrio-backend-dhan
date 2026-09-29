@@ -1,6 +1,5 @@
 const { prepareCandlesWithIndicators, dispatchOrder, indicatorEngine, withDateTime } = require('../helper');
 const { logSmaRibbonIndicatorResponse } = require('../services/smaRibbonResponseLogger');
-const { getHistoricalCandle } = require('../services/angelOne');
 const store = require('../services/marketStore');
 const { syncLivePrices, syncCandleData } = require('../services/stockService');
 const { Timeframe, Indicator, Order, Candle } = require('../models');
@@ -227,7 +226,7 @@ const syncLiveEquityToDB = async (req, res) => {
     try {
         const interval = req.query.interval;
         const symbol = req.query.symbol;
-        await new Promise(resolve => setTimeout(resolve, 1000)); // Respect Angel One rate limits for long-duration fetches (1 year = ~12 chunks)
+        await new Promise(resolve => setTimeout(resolve, 1000));
         let data;
         let mode;
 
@@ -392,36 +391,38 @@ const indicatorDetails = async (req, res) => {
             formattedToDate = formatDate(new Date(finalToDate), "15:30", finalInterval);
         }
 
-        const manualMap = {"ABB":"ABB","ABBPOW":"POWERINDIA","ADAENT":"ADANIENT","ADAGRE":"ADANIGREEN","ADAPOR":"ADANIPORTS","ADATRA":"ADANIENSOL",
-            "ADICAP":"ABCAPITAL","ALKLAB":"ALKEM","AMBCE":"AMBUJACEM","AMBEN":"AMBER","ANGBRO":"ANGELONE","APLAPO":"APLAPOLLO","APOHOS":"APOLLOHOSP",
-            "ASHLEY":"ASHOKLEY","ASIPAI":"ASIANPAINT","ASTPOL":"ASTRAL","AURPHA":"AUROPHARMA","AUSMA":"AUBANK","AVESUP":"DMART","AXIBAN":"AXISBANK",
-            "BAAUTO":"BAJAJ-AUTO","BAFINS":"BAJAJFINSV","BAJFI":"BAJFINANCE","BAJHOL":"BAJAJHLDNG","BANBAN":"BANDHANBNK","BANBAR":"BANKBARODA",
-            "BANIND":"BANKINDIA","BHAAIR":"BHARTIARTL","BHADYN":"BDL","BHAELE":"BEL","BHAFOR":"BHARATFORG","BHAINF":"INDUSTOWER","BHAPET":"BPCL",
-            "BHEL":"BHEL","BIOCON":"BIOCON","BLUSTA":"BLUESTARCO","BOSLIM":"BOSCHLTD","BRIIND":"BRITANNIA","BSE":"BSE","CADHEA":"ZYDUSLIFE",
-            "CANBAN":"CANBK","CDSL":"CDSL","CHOINV":"CHOLAFIN","CIPLA":"CIPLA","COALIN":"COALINDIA","COLPAL":"COLPAL","COMAGE":"CAMS",
-            "CONCOR":"CONCOR","CROGR":"CROMPTON","CROGRE":"CGPOWER","CUMIND":"CUMMINSIND","DABIND":"DABUR","DELLIM":"DELHIVERY",
-            "DIVLAB":"DIVISLAB","DIXTEC":"DIXON","DLFLIM":"DLF","DRREDD":"DRREDDY","EICMOT":"EICHERMOT","EXIIND":"EXIDEIND","FEDBAN":"FEDERALBNK",
-            "FORHEA":"FORTIS","FSNECO":"NYKAA","GAIL":"GAIL","GLEPHA":"GLENMARK","GMRINF":"GMRAIRPORT","GODCON":"GODREJCP","GODPRO":"GODREJPROP",
-            "GRASIM":"GRASIM","HAVIND":"HAVELLS","HCLTEC":"HCLTECH","HDFAMC":"HDFCAMC","HDFBAN":"HDFCBANK","HDFSTA":"HDFCLIFE","HERHON":"HEROMOTOCO",
-            "HINAER":"HAL","HINDAL":"HINDALCO","HINLEV":"HINDUNILVR","HINPET":"HINDPETRO","HINZIN":"HINDZINC","HUDCO":"HUDCO","ICIBAN":"ICICIBANK",
-            "ICILOM":"ICICIGI","ICIPRU":"ICICIPRULI","IDECEL":"IDEA","IDFBAN":"IDFCFIRSTB","IIFWEA":"360ONE","INDBA":"INDUSINDBK","INDEN":"IEX",
-            "INDHO":"SAMMAANCAP","INDHOT":"INDHOTEL","INDIBA":"INDIANB","INDOIL":"IOC","INDR":"IRFC","INDREN":"IREDA","INFEDG":"NAUKRI",
-            "INFTEC":"INFY","INOWIN":"INOXWIND","INTAVI":"INDIGO","ITC":"ITC","JINSP":"JINDALSTEL","JIOFIN":"JIOFIN","JSWENE":"JSWENERGY",
-            "JSWSTE":"JSWSTEEL","JUBFOO":"JUBLFOOD","KALJEW":"KALYANKJIL","KAYTEC":"KAYNES","KEIIND":"KEI","KFITEC":"KFINTECH","KOTMAH":"KOTAKBANK",
-            "KPITE":"KPITTECH","LARTOU":"LT","LAULAB":"LAURUSLABS","LIC":"LICI","LICHF":"LICHSGFIN","LTFINA":"LTF","LTINFO":"LTM","LUPIN":"LUPIN",
-            "MACDEV":"LODHA","MAHMAH":"M&M","MANAFI":"MANAPPURAM","MAPHA":"MANKIND","MARLIM":"MARICO","MARUTI":"MARUTI","MAXFIN":"MFSL",
-            "MAXHEA":"MAXHEALTH","MAZDOC":"MAZDOCK","MCX":"MCX","MININD":"UNOMINDA","MOTSUM":"MOTHERSON","MPHLIM":"MPHASIS","MUTFIN":"MUTHOOTFIN",
-            "NATALU":"NATIONALUM","NATMIN":"NMDC","NBCC":"NBCC","NESIND":"NESTLEIND","NHPC":"NHPC","NIITEC":"COFORGE","NTPC":"NTPC","NUVWEA":"NUVAMA",
-            "OBEREA":"OBEROIRLTY","ODICEM":"DALBHARAT","OILIND":"OIL","ONE97":"PAYTM","ONGC":"ONGC","ORAFIN":"OFSS","PAGIND":"PAGEIND",
-            "PBFINT":"POLICYBZR","PERSYS":"PERSISTENT","PETLNG":"PETRONET","PGELEC":"PGEL","PHOMIL":"PHOENIXLTD","PIDIND":"PIDILITIND",
-            "PIIND":"PIIND","PIRPHA":"PPLPHARMA","PNBHOU":"PNBHOUSING","POLI":"POLYCAB","POWFIN":"PFC","POWGRI":"POWERGRID","PREENR":"PREMIERENE",
-            "PREEST":"PRESTIGE","PUNBAN":"PNB","RAIVIK":"RVNL","RBLBAN":"RBLBANK","RELIND":"RELIANCE","RUCSOY":"PATANJALI","RURELE":"RECLTD",
-            "SAIL":"SAIL","SBICAR":"SBICARD","SBILIF":"SBILIFE","SHRCEM":"SHREECEM","SHRTRA":"SHRIRAMFIN","SIEMEN":"SIEMENS","SOLIN":"SOLARINDS",
-            "SONBLW":"SONACOMS","SRF":"SRF","STABAN":"SBIN","SUNPHA":"SUNPHARMA","SUPIND":"SUPREMEIND","SUZENE":"SUZLON","SYNINT":"SYNGENE",
-            "SWILIM":"SWIGGY","TATELX":"TATAELXSI","TATGLO":"TATACONSUM","TATMOT":"TMPV","TATPOW":"TATAPOWER","TATSTE":"TATASTEEL",
-            "TATTEC":"TATATECH","TCS":"TCS","TECMAH":"TECHM","TITIND":"TITAN","TORPHA":"TORNTPHARM","TORPOW":"TORNTPOWER","TRENT":"TRENT",
-            "TUBIN":"TIINDIA","TVSMOT":"TVSMOTOR","ULTCEM":"ULTRACEMCO","UNIBAN":"UNIONBANK","UNIP":"UPL","UNISPI":"UNITDSPR","VARBEV":"VBL",
-            "VEDLIM":"VEDL","VOLTAS":"VOLTAS","WAAENE":"WAAREEENER","WIPRO":"WIPRO","YESBAN":"YESBANK","ZOMLIM":"ETERNAL"};
+        const manualMap = {
+            "ABB": "ABB", "ABBPOW": "POWERINDIA", "ADAENT": "ADANIENT", "ADAGRE": "ADANIGREEN", "ADAPOR": "ADANIPORTS", "ADATRA": "ADANIENSOL",
+            "ADICAP": "ABCAPITAL", "ALKLAB": "ALKEM", "AMBCE": "AMBUJACEM", "AMBEN": "AMBER", "ANGBRO": "ANGELONE", "APLAPO": "APLAPOLLO", "APOHOS": "APOLLOHOSP",
+            "ASHLEY": "ASHOKLEY", "ASIPAI": "ASIANPAINT", "ASTPOL": "ASTRAL", "AURPHA": "AUROPHARMA", "AUSMA": "AUBANK", "AVESUP": "DMART", "AXIBAN": "AXISBANK",
+            "BAAUTO": "BAJAJ-AUTO", "BAFINS": "BAJAJFINSV", "BAJFI": "BAJFINANCE", "BAJHOL": "BAJAJHLDNG", "BANBAN": "BANDHANBNK", "BANBAR": "BANKBARODA",
+            "BANIND": "BANKINDIA", "BHAAIR": "BHARTIARTL", "BHADYN": "BDL", "BHAELE": "BEL", "BHAFOR": "BHARATFORG", "BHAINF": "INDUSTOWER", "BHAPET": "BPCL",
+            "BHEL": "BHEL", "BIOCON": "BIOCON", "BLUSTA": "BLUESTARCO", "BOSLIM": "BOSCHLTD", "BRIIND": "BRITANNIA", "BSE": "BSE", "CADHEA": "ZYDUSLIFE",
+            "CANBAN": "CANBK", "CDSL": "CDSL", "CHOINV": "CHOLAFIN", "CIPLA": "CIPLA", "COALIN": "COALINDIA", "COLPAL": "COLPAL", "COMAGE": "CAMS",
+            "CONCOR": "CONCOR", "CROGR": "CROMPTON", "CROGRE": "CGPOWER", "CUMIND": "CUMMINSIND", "DABIND": "DABUR", "DELLIM": "DELHIVERY",
+            "DIVLAB": "DIVISLAB", "DIXTEC": "DIXON", "DLFLIM": "DLF", "DRREDD": "DRREDDY", "EICMOT": "EICHERMOT", "EXIIND": "EXIDEIND", "FEDBAN": "FEDERALBNK",
+            "FORHEA": "FORTIS", "FSNECO": "NYKAA", "GAIL": "GAIL", "GLEPHA": "GLENMARK", "GMRINF": "GMRAIRPORT", "GODCON": "GODREJCP", "GODPRO": "GODREJPROP",
+            "GRASIM": "GRASIM", "HAVIND": "HAVELLS", "HCLTEC": "HCLTECH", "HDFAMC": "HDFCAMC", "HDFBAN": "HDFCBANK", "HDFSTA": "HDFCLIFE", "HERHON": "HEROMOTOCO",
+            "HINAER": "HAL", "HINDAL": "HINDALCO", "HINLEV": "HINDUNILVR", "HINPET": "HINDPETRO", "HINZIN": "HINDZINC", "HUDCO": "HUDCO", "ICIBAN": "ICICIBANK",
+            "ICILOM": "ICICIGI", "ICIPRU": "ICICIPRULI", "IDECEL": "IDEA", "IDFBAN": "IDFCFIRSTB", "IIFWEA": "360ONE", "INDBA": "INDUSINDBK", "INDEN": "IEX",
+            "INDHO": "SAMMAANCAP", "INDHOT": "INDHOTEL", "INDIBA": "INDIANB", "INDOIL": "IOC", "INDR": "IRFC", "INDREN": "IREDA", "INFEDG": "NAUKRI",
+            "INFTEC": "INFY", "INOWIN": "INOXWIND", "INTAVI": "INDIGO", "ITC": "ITC", "JINSP": "JINDALSTEL", "JIOFIN": "JIOFIN", "JSWENE": "JSWENERGY",
+            "JSWSTE": "JSWSTEEL", "JUBFOO": "JUBLFOOD", "KALJEW": "KALYANKJIL", "KAYTEC": "KAYNES", "KEIIND": "KEI", "KFITEC": "KFINTECH", "KOTMAH": "KOTAKBANK",
+            "KPITE": "KPITTECH", "LARTOU": "LT", "LAULAB": "LAURUSLABS", "LIC": "LICI", "LICHF": "LICHSGFIN", "LTFINA": "LTF", "LTINFO": "LTM", "LUPIN": "LUPIN",
+            "MACDEV": "LODHA", "MAHMAH": "M&M", "MANAFI": "MANAPPURAM", "MAPHA": "MANKIND", "MARLIM": "MARICO", "MARUTI": "MARUTI", "MAXFIN": "MFSL",
+            "MAXHEA": "MAXHEALTH", "MAZDOC": "MAZDOCK", "MCX": "MCX", "MININD": "UNOMINDA", "MOTSUM": "MOTHERSON", "MPHLIM": "MPHASIS", "MUTFIN": "MUTHOOTFIN",
+            "NATALU": "NATIONALUM", "NATMIN": "NMDC", "NBCC": "NBCC", "NESIND": "NESTLEIND", "NHPC": "NHPC", "NIITEC": "COFORGE", "NTPC": "NTPC", "NUVWEA": "NUVAMA",
+            "OBEREA": "OBEROIRLTY", "ODICEM": "DALBHARAT", "OILIND": "OIL", "ONE97": "PAYTM", "ONGC": "ONGC", "ORAFIN": "OFSS", "PAGIND": "PAGEIND",
+            "PBFINT": "POLICYBZR", "PERSYS": "PERSISTENT", "PETLNG": "PETRONET", "PGELEC": "PGEL", "PHOMIL": "PHOENIXLTD", "PIDIND": "PIDILITIND",
+            "PIIND": "PIIND", "PIRPHA": "PPLPHARMA", "PNBHOU": "PNBHOUSING", "POLI": "POLYCAB", "POWFIN": "PFC", "POWGRI": "POWERGRID", "PREENR": "PREMIERENE",
+            "PREEST": "PRESTIGE", "PUNBAN": "PNB", "RAIVIK": "RVNL", "RBLBAN": "RBLBANK", "RELIND": "RELIANCE", "RUCSOY": "PATANJALI", "RURELE": "RECLTD",
+            "SAIL": "SAIL", "SBICAR": "SBICARD", "SBILIF": "SBILIFE", "SHRCEM": "SHREECEM", "SHRTRA": "SHRIRAMFIN", "SIEMEN": "SIEMENS", "SOLIN": "SOLARINDS",
+            "SONBLW": "SONACOMS", "SRF": "SRF", "STABAN": "SBIN", "SUNPHA": "SUNPHARMA", "SUPIND": "SUPREMEIND", "SUZENE": "SUZLON", "SYNINT": "SYNGENE",
+            "SWILIM": "SWIGGY", "TATELX": "TATAELXSI", "TATGLO": "TATACONSUM", "TATMOT": "TMPV", "TATPOW": "TATAPOWER", "TATSTE": "TATASTEEL",
+            "TATTEC": "TATATECH", "TCS": "TCS", "TECMAH": "TECHM", "TITIND": "TITAN", "TORPHA": "TORNTPHARM", "TORPOW": "TORNTPOWER", "TRENT": "TRENT",
+            "TUBIN": "TIINDIA", "TVSMOT": "TVSMOTOR", "ULTCEM": "ULTRACEMCO", "UNIBAN": "UNIONBANK", "UNIP": "UPL", "UNISPI": "UNITDSPR", "VARBEV": "VBL",
+            "VEDLIM": "VEDL", "VOLTAS": "VOLTAS", "WAAENE": "WAAREEENER", "WIPRO": "WIPRO", "YESBAN": "YESBANK", "ZOMLIM": "ETERNAL"
+        };
 
         const uSym = symbol.toUpperCase().trim();
         const mappedSymbol = manualMap[uSym] || uSym;
@@ -502,36 +503,38 @@ const updateIndicator = async (req, res) => {
             formattedToDate = formatDate(new Date(finalToDate), "15:30", finalInterval);
         }
 
-        const manualMap = {"ABB":"ABB","ABBPOW":"POWERINDIA","ADAENT":"ADANIENT","ADAGRE":"ADANIGREEN","ADAPOR":"ADANIPORTS","ADATRA":"ADANIENSOL",
-            "ADICAP":"ABCAPITAL","ALKLAB":"ALKEM","AMBCE":"AMBUJACEM","AMBEN":"AMBER","ANGBRO":"ANGELONE","APLAPO":"APLAPOLLO","APOHOS":"APOLLOHOSP",
-            "ASHLEY":"ASHOKLEY","ASIPAI":"ASIANPAINT","ASTPOL":"ASTRAL","AURPHA":"AUROPHARMA","AUSMA":"AUBANK","AVESUP":"DMART","AXIBAN":"AXISBANK",
-            "BAAUTO":"BAJAJ-AUTO","BAFINS":"BAJAJFINSV","BAJFI":"BAJFINANCE","BAJHOL":"BAJAJHLDNG","BANBAN":"BANDHANBNK","BANBAR":"BANKBARODA",
-            "BANIND":"BANKINDIA","BHAAIR":"BHARTIARTL","BHADYN":"BDL","BHAELE":"BEL","BHAFOR":"BHARATFORG","BHAINF":"INDUSTOWER","BHAPET":"BPCL",
-            "BHEL":"BHEL","BIOCON":"BIOCON","BLUSTA":"BLUESTARCO","BOSLIM":"BOSCHLTD","BRIIND":"BRITANNIA","BSE":"BSE","CADHEA":"ZYDUSLIFE",
-            "CANBAN":"CANBK","CDSL":"CDSL","CHOINV":"CHOLAFIN","CIPLA":"CIPLA","COALIN":"COALINDIA","COLPAL":"COLPAL","COMAGE":"CAMS",
-            "CONCOR":"CONCOR","CROGR":"CROMPTON","CROGRE":"CGPOWER","CUMIND":"CUMMINSIND","DABIND":"DABUR","DELLIM":"DELHIVERY",
-            "DIVLAB":"DIVISLAB","DIXTEC":"DIXON","DLFLIM":"DLF","DRREDD":"DRREDDY","EICMOT":"EICHERMOT","EXIIND":"EXIDEIND","FEDBAN":"FEDERALBNK",
-            "FORHEA":"FORTIS","FSNECO":"NYKAA","GAIL":"GAIL","GLEPHA":"GLENMARK","GMRINF":"GMRAIRPORT","GODCON":"GODREJCP","GODPRO":"GODREJPROP",
-            "GRASIM":"GRASIM","HAVIND":"HAVELLS","HCLTEC":"HCLTECH","HDFAMC":"HDFCAMC","HDFBAN":"HDFCBANK","HDFSTA":"HDFCLIFE","HERHON":"HEROMOTOCO",
-            "HINAER":"HAL","HINDAL":"HINDALCO","HINLEV":"HINDUNILVR","HINPET":"HINDPETRO","HINZIN":"HINDZINC","HUDCO":"HUDCO","ICIBAN":"ICICIBANK",
-            "ICILOM":"ICICIGI","ICIPRU":"ICICIPRULI","IDECEL":"IDEA","IDFBAN":"IDFCFIRSTB","IIFWEA":"360ONE","INDBA":"INDUSINDBK","INDEN":"IEX",
-            "INDHO":"SAMMAANCAP","INDHOT":"INDHOTEL","INDIBA":"INDIANB","INDOIL":"IOC","INDR":"IRFC","INDREN":"IREDA","INFEDG":"NAUKRI",
-            "INFTEC":"INFY","INOWIN":"INOXWIND","INTAVI":"INDIGO","ITC":"ITC","JINSP":"JINDALSTEL","JIOFIN":"JIOFIN","JSWENE":"JSWENERGY",
-            "JSWSTE":"JSWSTEEL","JUBFOO":"JUBLFOOD","KALJEW":"KALYANKJIL","KAYTEC":"KAYNES","KEIIND":"KEI","KFITEC":"KFINTECH","KOTMAH":"KOTAKBANK",
-            "KPITE":"KPITTECH","LARTOU":"LT","LAULAB":"LAURUSLABS","LIC":"LICI","LICHF":"LICHSGFIN","LTFINA":"LTF","LTINFO":"LTM","LUPIN":"LUPIN",
-            "MACDEV":"LODHA","MAHMAH":"M&M","MANAFI":"MANAPPURAM","MAPHA":"MANKIND","MARLIM":"MARICO","MARUTI":"MARUTI","MAXFIN":"MFSL",
-            "MAXHEA":"MAXHEALTH","MAZDOC":"MAZDOCK","MCX":"MCX","MININD":"UNOMINDA","MOTSUM":"MOTHERSON","MPHLIM":"MPHASIS","MUTFIN":"MUTHOOTFIN",
-            "NATALU":"NATIONALUM","NATMIN":"NMDC","NBCC":"NBCC","NESIND":"NESTLEIND","NHPC":"NHPC","NIITEC":"COFORGE","NTPC":"NTPC","NUVWEA":"NUVAMA",
-            "OBEREA":"OBEROIRLTY","ODICEM":"DALBHARAT","OILIND":"OIL","ONE97":"PAYTM","ONGC":"ONGC","ORAFIN":"OFSS","PAGIND":"PAGEIND",
-            "PBFINT":"POLICYBZR","PERSYS":"PERSISTENT","PETLNG":"PETRONET","PGELEC":"PGEL","PHOMIL":"PHOENIXLTD","PIDIND":"PIDILITIND",
-            "PIIND":"PIIND","PIRPHA":"PPLPHARMA","PNBHOU":"PNBHOUSING","POLI":"POLYCAB","POWFIN":"PFC","POWGRI":"POWERGRID","PREENR":"PREMIERENE",
-            "PREEST":"PRESTIGE","PUNBAN":"PNB","RAIVIK":"RVNL","RBLBAN":"RBLBANK","RELIND":"RELIANCE","RUCSOY":"PATANJALI","RURELE":"RECLTD",
-            "SAIL":"SAIL","SBICAR":"SBICARD","SBILIF":"SBILIFE","SHRCEM":"SHREECEM","SHRTRA":"SHRIRAMFIN","SIEMEN":"SIEMENS","SOLIN":"SOLARINDS",
-            "SONBLW":"SONACOMS","SRF":"SRF","STABAN":"SBIN","SUNPHA":"SUNPHARMA","SUPIND":"SUPREMEIND","SUZENE":"SUZLON","SYNINT":"SYNGENE",
-            "SWILIM":"SWIGGY","TATELX":"TATAELXSI","TATGLO":"TATACONSUM","TATMOT":"TMPV","TATPOW":"TATAPOWER","TATSTE":"TATASTEEL",
-            "TATTEC":"TATATECH","TCS":"TCS","TECMAH":"TECHM","TITIND":"TITAN","TORPHA":"TORNTPHARM","TORPOW":"TORNTPOWER","TRENT":"TRENT",
-            "TUBIN":"TIINDIA","TVSMOT":"TVSMOTOR","ULTCEM":"ULTRACEMCO","UNIBAN":"UNIONBANK","UNIP":"UPL","UNISPI":"UNITDSPR","VARBEV":"VBL",
-            "VEDLIM":"VEDL","VOLTAS":"VOLTAS","WAAENE":"WAAREEENER","WIPRO":"WIPRO","YESBAN":"YESBANK","ZOMLIM":"ETERNAL"};
+        const manualMap = {
+            "ABB": "ABB", "ABBPOW": "POWERINDIA", "ADAENT": "ADANIENT", "ADAGRE": "ADANIGREEN", "ADAPOR": "ADANIPORTS", "ADATRA": "ADANIENSOL",
+            "ADICAP": "ABCAPITAL", "ALKLAB": "ALKEM", "AMBCE": "AMBUJACEM", "AMBEN": "AMBER", "ANGBRO": "ANGELONE", "APLAPO": "APLAPOLLO", "APOHOS": "APOLLOHOSP",
+            "ASHLEY": "ASHOKLEY", "ASIPAI": "ASIANPAINT", "ASTPOL": "ASTRAL", "AURPHA": "AUROPHARMA", "AUSMA": "AUBANK", "AVESUP": "DMART", "AXIBAN": "AXISBANK",
+            "BAAUTO": "BAJAJ-AUTO", "BAFINS": "BAJAJFINSV", "BAJFI": "BAJFINANCE", "BAJHOL": "BAJAJHLDNG", "BANBAN": "BANDHANBNK", "BANBAR": "BANKBARODA",
+            "BANIND": "BANKINDIA", "BHAAIR": "BHARTIARTL", "BHADYN": "BDL", "BHAELE": "BEL", "BHAFOR": "BHARATFORG", "BHAINF": "INDUSTOWER", "BHAPET": "BPCL",
+            "BHEL": "BHEL", "BIOCON": "BIOCON", "BLUSTA": "BLUESTARCO", "BOSLIM": "BOSCHLTD", "BRIIND": "BRITANNIA", "BSE": "BSE", "CADHEA": "ZYDUSLIFE",
+            "CANBAN": "CANBK", "CDSL": "CDSL", "CHOINV": "CHOLAFIN", "CIPLA": "CIPLA", "COALIN": "COALINDIA", "COLPAL": "COLPAL", "COMAGE": "CAMS",
+            "CONCOR": "CONCOR", "CROGR": "CROMPTON", "CROGRE": "CGPOWER", "CUMIND": "CUMMINSIND", "DABIND": "DABUR", "DELLIM": "DELHIVERY",
+            "DIVLAB": "DIVISLAB", "DIXTEC": "DIXON", "DLFLIM": "DLF", "DRREDD": "DRREDDY", "EICMOT": "EICHERMOT", "EXIIND": "EXIDEIND", "FEDBAN": "FEDERALBNK",
+            "FORHEA": "FORTIS", "FSNECO": "NYKAA", "GAIL": "GAIL", "GLEPHA": "GLENMARK", "GMRINF": "GMRAIRPORT", "GODCON": "GODREJCP", "GODPRO": "GODREJPROP",
+            "GRASIM": "GRASIM", "HAVIND": "HAVELLS", "HCLTEC": "HCLTECH", "HDFAMC": "HDFCAMC", "HDFBAN": "HDFCBANK", "HDFSTA": "HDFCLIFE", "HERHON": "HEROMOTOCO",
+            "HINAER": "HAL", "HINDAL": "HINDALCO", "HINLEV": "HINDUNILVR", "HINPET": "HINDPETRO", "HINZIN": "HINDZINC", "HUDCO": "HUDCO", "ICIBAN": "ICICIBANK",
+            "ICILOM": "ICICIGI", "ICIPRU": "ICICIPRULI", "IDECEL": "IDEA", "IDFBAN": "IDFCFIRSTB", "IIFWEA": "360ONE", "INDBA": "INDUSINDBK", "INDEN": "IEX",
+            "INDHO": "SAMMAANCAP", "INDHOT": "INDHOTEL", "INDIBA": "INDIANB", "INDOIL": "IOC", "INDR": "IRFC", "INDREN": "IREDA", "INFEDG": "NAUKRI",
+            "INFTEC": "INFY", "INOWIN": "INOXWIND", "INTAVI": "INDIGO", "ITC": "ITC", "JINSP": "JINDALSTEL", "JIOFIN": "JIOFIN", "JSWENE": "JSWENERGY",
+            "JSWSTE": "JSWSTEEL", "JUBFOO": "JUBLFOOD", "KALJEW": "KALYANKJIL", "KAYTEC": "KAYNES", "KEIIND": "KEI", "KFITEC": "KFINTECH", "KOTMAH": "KOTAKBANK",
+            "KPITE": "KPITTECH", "LARTOU": "LT", "LAULAB": "LAURUSLABS", "LIC": "LICI", "LICHF": "LICHSGFIN", "LTFINA": "LTF", "LTINFO": "LTM", "LUPIN": "LUPIN",
+            "MACDEV": "LODHA", "MAHMAH": "M&M", "MANAFI": "MANAPPURAM", "MAPHA": "MANKIND", "MARLIM": "MARICO", "MARUTI": "MARUTI", "MAXFIN": "MFSL",
+            "MAXHEA": "MAXHEALTH", "MAZDOC": "MAZDOCK", "MCX": "MCX", "MININD": "UNOMINDA", "MOTSUM": "MOTHERSON", "MPHLIM": "MPHASIS", "MUTFIN": "MUTHOOTFIN",
+            "NATALU": "NATIONALUM", "NATMIN": "NMDC", "NBCC": "NBCC", "NESIND": "NESTLEIND", "NHPC": "NHPC", "NIITEC": "COFORGE", "NTPC": "NTPC", "NUVWEA": "NUVAMA",
+            "OBEREA": "OBEROIRLTY", "ODICEM": "DALBHARAT", "OILIND": "OIL", "ONE97": "PAYTM", "ONGC": "ONGC", "ORAFIN": "OFSS", "PAGIND": "PAGEIND",
+            "PBFINT": "POLICYBZR", "PERSYS": "PERSISTENT", "PETLNG": "PETRONET", "PGELEC": "PGEL", "PHOMIL": "PHOENIXLTD", "PIDIND": "PIDILITIND",
+            "PIIND": "PIIND", "PIRPHA": "PPLPHARMA", "PNBHOU": "PNBHOUSING", "POLI": "POLYCAB", "POWFIN": "PFC", "POWGRI": "POWERGRID", "PREENR": "PREMIERENE",
+            "PREEST": "PRESTIGE", "PUNBAN": "PNB", "RAIVIK": "RVNL", "RBLBAN": "RBLBANK", "RELIND": "RELIANCE", "RUCSOY": "PATANJALI", "RURELE": "RECLTD",
+            "SAIL": "SAIL", "SBICAR": "SBICARD", "SBILIF": "SBILIFE", "SHRCEM": "SHREECEM", "SHRTRA": "SHRIRAMFIN", "SIEMEN": "SIEMENS", "SOLIN": "SOLARINDS",
+            "SONBLW": "SONACOMS", "SRF": "SRF", "STABAN": "SBIN", "SUNPHA": "SUNPHARMA", "SUPIND": "SUPREMEIND", "SUZENE": "SUZLON", "SYNINT": "SYNGENE",
+            "SWILIM": "SWIGGY", "TATELX": "TATAELXSI", "TATGLO": "TATACONSUM", "TATMOT": "TMPV", "TATPOW": "TATAPOWER", "TATSTE": "TATASTEEL",
+            "TATTEC": "TATATECH", "TCS": "TCS", "TECMAH": "TECHM", "TITIND": "TITAN", "TORPHA": "TORNTPHARM", "TORPOW": "TORNTPOWER", "TRENT": "TRENT",
+            "TUBIN": "TIINDIA", "TVSMOT": "TVSMOTOR", "ULTCEM": "ULTRACEMCO", "UNIBAN": "UNIONBANK", "UNIP": "UPL", "UNISPI": "UNITDSPR", "VARBEV": "VBL",
+            "VEDLIM": "VEDL", "VOLTAS": "VOLTAS", "WAAENE": "WAAREEENER", "WIPRO": "WIPRO", "YESBAN": "YESBANK", "ZOMLIM": "ETERNAL"
+        };
 
 
         const uSym = symbol.toUpperCase().trim();
@@ -813,7 +816,7 @@ const getOptionsChain = async (req, res) => {
             })
             .sort((a, b) => new Date(a) - new Date(b))
             .slice(0, 10); // Show top 10 near-term expiries instead of 4, just to be safe
-            
+
         let selectedExpiry = uniqueExpiries[0];
         if (expiry) {
             const clean = (s) => String(s).toUpperCase().replace(/[- ]/g, '');
@@ -822,9 +825,9 @@ const getOptionsChain = async (req, res) => {
             if (matched) {
                 selectedExpiry = matched;
             } else {
-                const passedDate = new Date(expiry).setHours(0,0,0,0);
+                const passedDate = new Date(expiry).setHours(0, 0, 0, 0);
                 if (!isNaN(passedDate)) {
-                    const dateMatched = uniqueExpiries.find(e => new Date(e).setHours(0,0,0,0) === passedDate);
+                    const dateMatched = uniqueExpiries.find(e => new Date(e).setHours(0, 0, 0, 0) === passedDate);
                     if (dateMatched) selectedExpiry = dateMatched;
                     else selectedExpiry = expiry;
                 } else {
@@ -1329,20 +1332,19 @@ const getLiveGold = async (req, res) => {
         const fDateStr = fDate.toISOString().split('T')[0] + " 00:00";
 
 
-        const { getHistoricalCandle } = require('../services/angelOne');
+        const { getCandlesWithCache } = require('../services/dbService');
 
         const results = [];
         for (const contract of Object.values(nearestContracts)) {
             try {
-                const candles = await getHistoricalCandle({
-                    symbol: contract.symbol,
-                    interval: apiInterval,
-                    fromDate: fDateStr,
-                    toDate: tDateStr,
-                    exchange: "MCX",
-                    symboltoken: contract.token,
-                    skipSave: true
-                });
+                const candles = await getCandlesWithCache(
+                    contract.symbol,
+                    contract.token,
+                    "MCX",
+                    apiInterval,
+                    fDateStr,
+                    tDateStr
+                );
 
                 if (candles && candles.length > 0) {
                     // Add IST Time for clarity
@@ -1541,162 +1543,164 @@ const generateMasterWatchlistData = async (options = {}) => {
         }
 
         masterWatchlistInFlight = (async () => {
-        if (!store.stocks || store.stocks.length === 0) {
-            console.log("[MasterWatchlist] store.stocks is empty. Forcing master data load...");
-            const { fetchTop200Stocks } = require('../services/stockService');
-            await fetchTop200Stocks();
-        }
-
-        if (!skipTrendingSubscription && Object.keys(store.latestMarketData).length < 50) {
-            console.log("[MasterWatchlist] latestMarketData is empty or incomplete. Force syncing...");
-            try {
-                const { syncLivePrices } = require('../services/stockService');
-                await syncLivePrices();
-            } catch (err) {
-                console.warn("[MasterWatchlist] Force sync failed, proceeding with available data:", err.message);
-            }
-        }
-
-        const formatItem = (item, isIndex = false) => {
-            const exchange = isIndex ? "NSE" : (item.segment || "NSE");
-            const key = `${item.name}:${exchange}`;
-
-            // Try key-based lookup first
-            let liveData = store.latestMarketData[key];
-
-            // Fallback: search by token if key lookup fails
-            if (!liveData && item.token) {
-                liveData = Object.values(store.latestMarketData).find(d => String(d.token) === String(item.token));
+            if (!store.stocks || store.stocks.length === 0) {
+                console.log("[MasterWatchlist] store.stocks is empty. Forcing master data load...");
+                const { fetchTop200Stocks } = require('../services/stockService');
+                await fetchTop200Stocks();
             }
 
-            if (!liveData) liveData = {};
-
-            const ltpVal = liveData.last_traded_price || liveData.ltp || "0.00";
-            const closeVal = liveData.close_price || liveData.close || "0.00";
-            const ltp = parseFloat(ltpVal);
-            const close = parseFloat(closeVal);
-
-            let changeStr = liveData.change || "0.00";
-            let pChange = liveData.percent_change || liveData.pChange || "0.00";
-
-            // Recalculate if we have LTP and Close but no change (happens on some API responses)
-            if (ltp !== 0 && close !== 0 && (changeStr === "0.00" || changeStr === "0")) {
-                const diff = ltp - close;
-                changeStr = (diff >= 0 ? "+" : "") + diff.toFixed(2);
-                pChange = ((diff / close) * 100).toFixed(2);
+            if (!skipTrendingSubscription && Object.keys(store.latestMarketData).length < 50) {
+                console.log("[MasterWatchlist] latestMarketData is empty or incomplete. Force syncing...");
+                try {
+                    const { syncLivePrices } = require('../services/stockService');
+                    await syncLivePrices();
+                } catch (err) {
+                    console.warn("[MasterWatchlist] Force sync failed, proceeding with available data:", err.message);
+                }
             }
 
-            return {
-                name: item.name,
-                token: item.token,
-                ltp: ltpVal,
-                change: changeStr,
-                pChange: pChange,
-                segment: item.segment || "NSE",
-                isOptionable: !isIndex && store.nfoMasterData.some(o => o.name === item.name)
+            const formatItem = (item, isIndex = false) => {
+                const exchange = isIndex ? "NSE" : (item.segment || "NSE");
+                const key = `${item.name}:${exchange}`;
+
+                // Try key-based lookup first
+                let liveData = store.latestMarketData[key];
+
+                // Fallback: search by token if key lookup fails
+                if (!liveData && item.token) {
+                    liveData = Object.values(store.latestMarketData).find(d => String(d.token) === String(item.token));
+                }
+
+                if (!liveData) liveData = {};
+
+                const ltpVal = liveData.last_traded_price || liveData.ltp || "0.00";
+                const closeVal = liveData.close_price || liveData.close || "0.00";
+                const ltp = parseFloat(ltpVal);
+                const close = parseFloat(closeVal);
+
+                let changeStr = liveData.change || "0.00";
+                let pChange = liveData.percent_change || liveData.pChange || "0.00";
+
+                // Recalculate if we have LTP and Close but no change (happens on some API responses)
+                if (ltp !== 0 && close !== 0 && (changeStr === "0.00" || changeStr === "0")) {
+                    const diff = ltp - close;
+                    changeStr = (diff >= 0 ? "+" : "") + diff.toFixed(2);
+                    pChange = ((diff / close) * 100).toFixed(2);
+                }
+
+                return {
+                    name: item.name,
+                    token: item.token,
+                    ltp: ltpVal,
+                    change: changeStr,
+                    pChange: pChange,
+                    segment: item.segment || "NSE",
+                    isOptionable: !isIndex && store.nfoMasterData.some(o => o.name === item.name)
+                };
             };
-        };
 
-        const indices = (store.indices || []).map(i => formatItem(i, true));
-        const equity = (store.stocks || []).map(s => formatItem(s));
-        const futures = (store.futures || []).map(f => {
-            const liveData = store.latestMarketData[`${f.symbol}:NFO`] || {};
-            return {
-                name: f.symbol,
-                token: f.token,
-                expiry: f.expiry,
-                ltp: liveData.last_traded_price || "0.00",
-                change: liveData.change || "0.00",
-                pChange: liveData.percent_change || "0.00"
+            const indices = (store.indices || []).map(i => formatItem(i, true));
+            const equity = (store.stocks || []).map(s => formatItem(s));
+            // Futures disabled for master watchlist
+            // const futures = (store.futures || []).map(f => {
+            //     const liveData = store.latestMarketData[`${f.symbol}:NFO`] || {};
+            //     return {
+            //         name: f.symbol,
+            //         token: f.token,
+            //         expiry: f.expiry,
+            //         ltp: liveData.last_traded_price || "0.00",
+            //         change: liveData.change || "0.00",
+            //         pChange: liveData.percent_change || "0.00"
+            //     };
+            // });
+            const futures = [];
+
+            // Helper to get trending options internally
+            const getInternalTrendingContracts = (symbol) => {
+                try {
+                    const underlyingToken = store.symbolToTokenMaster[symbol];
+                    const underlyingKey = `${symbol}:${store.tokenToExchange[underlyingToken] || "NSE"}`;
+                    const underlyingLtp = parseFloat(store.latestMarketData[underlyingKey]?.last_traded_price || 0);
+                    if (underlyingLtp === 0) return [];
+
+                    const contracts = store.nfoMasterData.filter(o => o.name === symbol && (o.symbol.endsWith("CE") || o.symbol.endsWith("PE")));
+                    const expiries = [...new Set(contracts.map(c => c.expiry))].sort((a, b) => new Date(a) - new Date(b));
+                    const nearestExpiry = expiries[0];
+
+                    const nearExpiryContracts = contracts.filter(c => c.expiry === nearestExpiry);
+                    nearExpiryContracts.sort((a, b) => parseFloat(a.strike) - parseFloat(b.strike));
+
+                    // Get unique strikes and find ATM
+                    const uniqueStrikes = [...new Set(nearExpiryContracts.map(c => parseFloat(c.strike) / 100))].sort((a, b) => a - b);
+                    const atmStrike = uniqueStrikes.reduce((prev, curr) => Math.abs(curr - underlyingLtp) < Math.abs(prev - underlyingLtp) ? curr : prev);
+                    const atmIdx = uniqueStrikes.indexOf(atmStrike);
+
+                    // Take ATM, 1 strike above, and 1 strike below (Total 3 strikes)
+                    const targetStrikes = uniqueStrikes.slice(Math.max(0, atmIdx - 1), Math.min(uniqueStrikes.length, atmIdx + 2));
+
+                    const selected = [];
+                    targetStrikes.forEach(strike => {
+                        const ce = nearExpiryContracts.find(c => parseFloat(c.strike) / 100 === strike && c.symbol.endsWith("CE"));
+                        const pe = nearExpiryContracts.find(c => parseFloat(c.strike) / 100 === strike && c.symbol.endsWith("PE"));
+                        if (ce) selected.push(ce);
+                        if (pe) selected.push(pe);
+                    });
+
+                    return selected;
+                } catch (e) { return []; }
             };
-        });
 
-        // Helper to get trending options internally
-        const getInternalTrendingContracts = (symbol) => {
-            try {
-                const underlyingToken = store.symbolToTokenMaster[symbol];
-                const underlyingKey = `${symbol}:${store.tokenToExchange[underlyingToken] || "NSE"}`;
-                const underlyingLtp = parseFloat(store.latestMarketData[underlyingKey]?.last_traded_price || 0);
-                if (underlyingLtp === 0) return [];
+            const allSelectedContracts = [
+                ...getInternalTrendingContracts("NIFTY"),
+                ...getInternalTrendingContracts("BANKNIFTY"),
+                ...getInternalTrendingContracts("FINNIFTY"),
+                ...getInternalTrendingContracts("MIDCPNIFTY")
+            ];
 
-                const contracts = store.nfoMasterData.filter(o => o.name === symbol && (o.symbol.endsWith("CE") || o.symbol.endsWith("PE")));
-                const expiries = [...new Set(contracts.map(c => c.expiry))].sort((a, b) => new Date(a) - new Date(b));
-                const nearestExpiry = expiries[0];
+            const allTokens = allSelectedContracts.map(c => c.token);
+            let allLivePrices = {};
 
-                const nearExpiryContracts = contracts.filter(c => c.expiry === nearestExpiry);
-                nearExpiryContracts.sort((a, b) => parseFloat(a.strike) - parseFloat(b.strike));
+            if (allTokens.length > 0) {
+                // getLivePricesForTokens: use store directly since optionChainService is removed
+                allTokens.forEach(t => { allLivePrices[t] = store.latestMarketData[`${t}:NFO`] || store.latestMarketData[`${t}:NSE`] || {}; });
 
-                // Get unique strikes and find ATM
-                const uniqueStrikes = [...new Set(nearExpiryContracts.map(c => parseFloat(c.strike) / 100))].sort((a, b) => a - b);
-                const atmStrike = uniqueStrikes.reduce((prev, curr) => Math.abs(curr - underlyingLtp) < Math.abs(prev - underlyingLtp) ? curr : prev);
-                const atmIdx = uniqueStrikes.indexOf(atmStrike);
-
-                // Take ATM, 1 strike above, and 1 strike below (Total 3 strikes)
-                const targetStrikes = uniqueStrikes.slice(Math.max(0, atmIdx - 1), Math.min(uniqueStrikes.length, atmIdx + 2));
-
-                const selected = [];
-                targetStrikes.forEach(strike => {
-                    const ce = nearExpiryContracts.find(c => parseFloat(c.strike) / 100 === strike && c.symbol.endsWith("CE"));
-                    const pe = nearExpiryContracts.find(c => parseFloat(c.strike) / 100 === strike && c.symbol.endsWith("PE"));
-                    if (ce) selected.push(ce);
-                    if (pe) selected.push(pe);
-                });
-
-                return selected;
-            } catch (e) { return []; }
-        };
-
-        const allSelectedContracts = [
-            ...getInternalTrendingContracts("NIFTY"),
-            ...getInternalTrendingContracts("BANKNIFTY"),
-            ...getInternalTrendingContracts("FINNIFTY"),
-            ...getInternalTrendingContracts("MIDCPNIFTY")
-        ];
-
-        const allTokens = allSelectedContracts.map(c => c.token);
-        let allLivePrices = {};
-
-        if (allTokens.length > 0) {
-            // getLivePricesForTokens: use store directly since optionChainService is removed
-            allTokens.forEach(t => { allLivePrices[t] = store.latestMarketData[`${t}:NFO`] || store.latestMarketData[`${t}:NSE`] || {}; });
-            
-            // Auto-subscribe to these options for WebSocket updates if market is open
-            if (store.wsClient && !skipTrendingSubscription) {
-                safeFetchData(store.wsClient, {
-                    correlationID: `trending_opts_sub_all`,
-                    action: 1, mode: 2, exchangeType: 2, // 2 is NFO
-                    tokens: allTokens
-                }, "trending options subscription");
+                // Auto-subscribe to these options for WebSocket updates if market is open
+                if (store.wsClient && !skipTrendingSubscription) {
+                    safeFetchData(store.wsClient, {
+                        correlationID: `trending_opts_sub_all`,
+                        action: 1, mode: 2, exchangeType: 2, // 2 is NFO
+                        tokens: allTokens
+                    }, "trending options subscription");
+                }
             }
-        }
 
-        const trendingOptions = allSelectedContracts.map(c => {
-            // Priority: REST API -> Live Market Data -> Fallback
-            const live = allLivePrices[c.token] || store.latestMarketData[`${c.symbol}:NFO`] || {};
-            const ltp = live.ltp || live.last_traded_price || "0.00";
-            const change = live.netChange || live.net_change || live.change || "0.00";
-            const pChange = live.percentChange || live.pChange || "0.00";
+            const trendingOptions = allSelectedContracts.map(c => {
+                // Priority: REST API -> Live Market Data -> Fallback
+                const live = allLivePrices[c.token] || store.latestMarketData[`${c.symbol}:NFO`] || {};
+                const ltp = live.ltp || live.last_traded_price || "0.00";
+                const change = live.netChange || live.net_change || live.change || "0.00";
+                const pChange = live.percentChange || live.pChange || "0.00";
 
-            return {
-                name: `${c.name} ${c.expiry} ${parseFloat(c.strike) / 100} ${c.symbol.endsWith("CE") ? "CE" : "PE"}`,
-                token: c.token,
-                ltp: ltp,
-                change: (parseFloat(change) > 0 ? "+" : "") + parseFloat(change).toFixed(2),
-                pChange: parseFloat(pChange).toFixed(2)
+                return {
+                    name: `${c.name} ${c.expiry} ${parseFloat(c.strike) / 100} ${c.symbol.endsWith("CE") ? "CE" : "PE"}`,
+                    token: c.token,
+                    ltp: ltp,
+                    change: (parseFloat(change) > 0 ? "+" : "") + parseFloat(change).toFixed(2),
+                    pChange: parseFloat(pChange).toFixed(2)
+                };
+            });
+
+            const payload = {
+                indices,
+                equity,
+                futures,
+                trendingOptions
             };
-        });
-
-        const payload = {
-            indices,
-            equity,
-            futures,
-            trendingOptions
-        };
-        masterWatchlistCache = {
-            data: payload,
-            expiresAt: Date.now() + MASTER_WATCHLIST_CACHE_TTL_MS
-        };
-        return payload;
+            masterWatchlistCache = {
+                data: payload,
+                expiresAt: Date.now() + MASTER_WATCHLIST_CACHE_TTL_MS
+            };
+            return payload;
         })();
 
         return await masterWatchlistInFlight;

@@ -42,6 +42,8 @@ const { predictionRouter, startPredictionServices } = require("./controllers/pre
 const { startPredictionEngine } = require("./services/prediction_engine/send_predictions");
 const { startCronScheduler: startLive5mIngestor } = require("./scripts/live_5m_candle_ingestor");
 const { startPostMarketCandleRepair } = require("./services/postMarketCandleRepairService");
+const { fetchAndSaveNseHolidays } = require("./scripts/sync_nse_holidays");
+const { loadDynamicHolidays } = require("./services/marketCalendar");
 
 const app = express();
 app.use(express.static('public'));
@@ -179,13 +181,13 @@ async function bootstrap() {
   try {
     server.listen(PORT, HOST, () => {
       console.log(`\n=================================================`);
-      console.log(`🚀 SERVER RUNNING AT: http://${HOST}:${PORT}`);
+      console.log(`SERVER RUNNING AT: http://${HOST}:${PORT}`);
       console.log(`-------------------------------------------------`);
-      console.log(`📈 EQUITY:   http://${HOST}:${PORT}/equity/stocks`);
-      console.log(`📊 EQUITY LIVE:      http://${HOST}:${PORT}/equity/live`);
-      console.log(`📉 OPTIONS LIVE:     http://${HOST}:${PORT}/options/live`);
-      console.log(`🔮 FUTURES LIVE:     http://${HOST}:${PORT}/futures/live`);
-      console.log(`🩺 HEALTH:   http://${HOST}:${PORT}/health`);
+      console.log(`EQUITY:   http://${HOST}:${PORT}/equity/stocks`);
+      console.log(`EQUITY LIVE:      http://${HOST}:${PORT}/equity/live`);
+      console.log(`OPTIONS LIVE:     http://${HOST}:${PORT}/options/live`);
+      console.log(`FUTURES LIVE:     http://${HOST}:${PORT}/futures/live`);
+      console.log(`HEALTH:   http://${HOST}:${PORT}/health`);
       console.log(`=================================================\n`);
       // Run DhanHQ login tasks after the HTTP server is already accepting requests.
       (async () => {
@@ -196,6 +198,21 @@ async function bootstrap() {
           startLive5mIngestor();
           console.log("[Startup] Arming post-market candle repair service...");
           startPostMarketCandleRepair();
+
+          console.log("[Startup] Checking NSE Holiday Calendar sync...");
+          await fetchAndSaveNseHolidays({ silent: false })
+            .then(() => loadDynamicHolidays())
+            .catch(e => console.warn("[Startup] NSE Holiday sync warning:", e.message));
+
+          const { getNseSessionForDate } = require("./services/marketCalendar");
+          const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+          const session = getNseSessionForDate(todayIso);
+          const dayName = new Date().toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Asia/Kolkata' });
+          if (!session) {
+            console.log(`[MarketCalendar] Today is ${dayName} (${todayIso}). Market is CLOSED (Weekend / Holiday). Live WebSocket feeds and trading scanners will remain paused.`);
+          } else {
+            console.log(`[MarketCalendar] Today is ${dayName} (${todayIso}) - ACTIVE TRADING DAY. Session: ${session.open} to ${session.close}.`);
+          }
 
           console.log("[Startup] Loading stock master data...");
           await fetchTop200Stocks();

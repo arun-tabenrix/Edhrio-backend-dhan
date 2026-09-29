@@ -321,10 +321,9 @@ async function runInitialHistoricalLoad() {
 
                 // Fetch in 30-day chunks for 12 months
                 for (let i = 0; i < 12; i++) {
+                    const { isExchangeOpenNow } = require('./marketCalendar');
                     const now = new Date();
-                    const day = now.getDay();
-                    const hours = now.getHours();
-                    const isMarketHours = day >= 1 && day <= 5 && hours >= 9 && hours <= 16;
+                    const isMarketHours = isExchangeOpenNow("NSE", now);
 
                     const toDateObj = new Date();
                     toDateObj.setDate(now.getDate() - (i * 30));

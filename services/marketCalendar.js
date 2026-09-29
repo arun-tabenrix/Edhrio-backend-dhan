@@ -1,4 +1,7 @@
+const fs = require('fs');
+const path = require('path');
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const DYNAMIC_HOLIDAY_PATH = path.join(__dirname, '..', 'data', 'nse_holidays.json');
 
 const NSE_TRADING_HOLIDAYS = new Set([
     // 2024 holidays from 1 October onward
@@ -68,11 +71,32 @@ const SPECIAL_TRADING_SESSIONS = {
     },
 };
 
+function loadDynamicHolidays() {
+    try {
+        if (fs.existsSync(DYNAMIC_HOLIDAY_PATH)) {
+            const fileData = JSON.parse(fs.readFileSync(DYNAMIC_HOLIDAY_PATH, 'utf8'));
+            if (Array.isArray(fileData.holidays)) {
+                fileData.holidays.forEach(h => NSE_TRADING_HOLIDAYS.add(h));
+            }
+            if (fileData.specialSessions && typeof fileData.specialSessions === 'object') {
+                Object.assign(SPECIAL_TRADING_SESSIONS, fileData.specialSessions);
+            }
+            console.log(`[MarketCalendar] Loaded dynamic NSE holiday calendar (${NSE_TRADING_HOLIDAYS.size} holidays total).`);
+        }
+    } catch (err) {
+        console.warn(`[MarketCalendar] Failed loading dynamic NSE holidays: ${err.message}`);
+    }
+}
+
+// Initial load
+loadDynamicHolidays();
+
 const SPECIAL_TRADING_DATES = new Set(Object.keys(SPECIAL_TRADING_SESSIONS));
 const REGULAR_SESSION_OPEN = "09:15";
 const OLD_CLOSE = "15:30";                 // last 5m candle 15:25
 const NEW_CLOSE = "15:15";                 // last 5m candle 15:10
 const NEW_HOURS_EFFECTIVE_DATE = "2026-08-03";
+
 
 
 function getIstPartsFromMs(ms) {
@@ -283,13 +307,46 @@ function isDhanLiveTickAllowed(timestamp = new Date(), exchange = "NSE") {
     return isAngelOneLiveTickAllowed(timestamp, exchange);
 }
 
+function getNextTradingDay(dateStr) {
+    const normalized = normalizeDateStr(dateStr) || getIstPartsFromMs(Date.now()).dateStr;
+    const [yyyy, mm, dd] = normalized.split("-").map(Number);
+    let curr = new Date(Date.UTC(yyyy, mm - 1, dd));
+
+    for (let i = 0; i < 30; i++) {
+        curr.setUTCDate(curr.getUTCDate() + 1);
+        const nextStr = curr.toISOString().slice(0, 10);
+        if (isNseTradingDate(nextStr)) {
+            return nextStr;
+        }
+    }
+    return normalized;
+}
+
+function getPreviousTradingDay(dateStr) {
+    const normalized = normalizeDateStr(dateStr) || getIstPartsFromMs(Date.now()).dateStr;
+    const [yyyy, mm, dd] = normalized.split("-").map(Number);
+    let curr = new Date(Date.UTC(yyyy, mm - 1, dd));
+
+    for (let i = 0; i < 30; i++) {
+        curr.setUTCDate(curr.getUTCDate() - 1);
+        const prevStr = curr.toISOString().slice(0, 10);
+        if (isNseTradingDate(prevStr)) {
+            return prevStr;
+        }
+    }
+    return normalized;
+}
+
 module.exports = {
     NSE_TRADING_HOLIDAYS,
     SPECIAL_TRADING_DATES,
     SPECIAL_TRADING_SESSIONS,
+    loadDynamicHolidays,
     getExpectedIntradaySlots,
     getIstPartsFromMs,
     getNseSessionForDate,
+    getNextTradingDay,
+    getPreviousTradingDay,
     isAngelOneLiveTickAllowed,
     isDhanLiveTickAllowed,
     isExchangeOpenNow,
@@ -300,3 +357,4 @@ module.exports = {
     normalizeDateStr,
     timeToMinutes,
 };
+

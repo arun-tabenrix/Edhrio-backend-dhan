@@ -231,7 +231,7 @@ async function indicatorEngine(candles, config) {
 
   // return console.log(config.sourceKey,candles.map(c => c['close']));
   try {
-    //const src = getSource(candles, config.sourceKey || "close"); // ✅ FIX
+    //const src = getSource(candles, config.sourceKey || "close"); // FIX
     let output;
     const type = (config.type || "").toUpperCase();
     output = await prepareCandlesWithIndicators(type, candles, null, config);
@@ -1781,7 +1781,7 @@ const sectorMap = {
 
 const dispatchOrder = async (smartApi, orderInput) => {
   try {
-    // ✅ Required fields validation
+    // Required fields validation
     const requiredFields = [
       "tradingsymbol",
       "symboltoken",
@@ -1798,7 +1798,7 @@ const dispatchOrder = async (smartApi, orderInput) => {
       }
     }
 
-    // ✅ Default values (safe fallbacks)
+    // Default values (safe fallbacks)
     const orderParams = {
       variety: orderInput.variety || "NORMAL",
       tradingsymbol: orderInput.tradingsymbol,
@@ -1814,7 +1814,7 @@ const dispatchOrder = async (smartApi, orderInput) => {
       quantity: String(orderInput.quantity)
     };
 
-    // ✅ Extra validation
+    // Extra validation
     if (orderParams.ordertype === "LIMIT" && (!orderInput.price || orderInput.price == 0)) {
       throw new Error("LIMIT order requires valid price");
     }
@@ -1823,12 +1823,12 @@ const dispatchOrder = async (smartApi, orderInput) => {
       throw new Error("Quantity must be greater than 0");
     }
 
-    console.log("📤 Dispatching Order:", orderParams);
+    console.log("Dispatching Order:", orderParams);
 
-    // ✅ Place order
+    // Place order
     const orderResponse = await smartApi.placeOrder(orderParams);
 
-    console.log("✅ Order Success:", orderResponse);
+    console.log("Order Success:", orderResponse);
 
     return {
       success: true,
@@ -1836,7 +1836,7 @@ const dispatchOrder = async (smartApi, orderInput) => {
     };
 
   } catch (error) {
-    console.error("❌ Order Failed:", error.message);
+    console.error("Order Failed:", error.message);
 
     return {
       success: false,
@@ -1847,23 +1847,18 @@ const dispatchOrder = async (smartApi, orderInput) => {
 
 
 
+/*
+// Obsolete Angel One fetchCandles function (replaced by DhanHQ API in dbService.js / smartApi.js)
 const fetchCandles = async (jwtToken) => {
-
   try {
-
     const now = new Date();
-
-    const fromDate = new Date(
-      now.getTime() - (200 * 60 * 1000)
-    );
-
+    const fromDate = new Date(now.getTime() - (200 * 60 * 1000));
     const response = await axios.post(
       "https://apiconnect.angelone.in/rest/secure/angelbroking/historical/v1/getCandleData",
       {
         exchange: "MCX",
         symboltoken: 459277,
         interval: "ONE_MINUTE",
-
         fromdate: formatDate(fromDate),
         todate: formatDate(now)
       },
@@ -1883,19 +1878,6 @@ const fetchCandles = async (jwtToken) => {
     );
 
     const candles = response?.data?.data;
-
-    /**
-     * Angel Candle Format:
-     * [
-     *   time,
-     *   open,
-     *   high,
-     *   low,
-     *   close,
-     *   volume
-     * ]
-     */
-
     return await candles.map(c => ({
       time: c[0],
       open: Number(c[1]),
@@ -1904,24 +1886,15 @@ const fetchCandles = async (jwtToken) => {
       close: Number(c[4]),
       volume: Number(c[5])
     }));
-
   } catch (error) {
-
-    console.log("CANDLE ERROR");
-
-    console.log(
-      error.response?.data || error.message
-    );
-
+    console.log("CANDLE ERROR", error.response?.data || error.message);
     return [];
   }
 }
-
+*/
 
 function formatDate(date) {
-
   const pad = (n) => String(n).padStart(2, "0");
-
   return (
     date.getFullYear() +
     "-" +
@@ -1935,13 +1908,7 @@ function formatDate(date) {
   );
 }
 
-
-
-
-
-
 module.exports = {
-  fetchCandles,
   dispatchOrder,
   sectorMap,
   getExit,

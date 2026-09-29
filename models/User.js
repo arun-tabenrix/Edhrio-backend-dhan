@@ -1,8 +1,12 @@
+const crypto = require('crypto');
+
+const generateShortId = () => crypto.randomBytes(6).toString('base64url').slice(0, 8);
+
 module.exports = (sequelize, DataTypes) => {
   const User = sequelize.define('User', {
     id: {
-      type: DataTypes.UUID,
-      defaultValue: DataTypes.UUIDV4,
+      type: DataTypes.STRING(8),
+      defaultValue: () => generateShortId(),
       primaryKey: true,
     },
     firstName: DataTypes.STRING,
@@ -17,17 +21,21 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.STRING,
       allowNull: false,
     },
-    mobile: DataTypes.STRING,
+    mobile: {
+      type: DataTypes.STRING(10),
+      validate: {
+        is: {
+          args: /^[0-9]{10}$/,
+          msg: 'Mobile number must be 10-digit number',
+        },
+      },
+    },
     otp: DataTypes.INTEGER,
     expiresAt: DataTypes.DATE,
     verified: { type: DataTypes.BOOLEAN, defaultValue: false },
-    rule: DataTypes.STRING,
-    ruleVerified: DataTypes.BOOLEAN,
-    alertName: DataTypes.STRING,
   }, {
     tableName: 'users',
     timestamps: true,
-    paranoid: true,
   });
   User.associate = models => {
     // User.hasMany(models.CustomIndicator, { foreignKey: 'userId', onDelete: 'CASCADE' });

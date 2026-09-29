@@ -10,7 +10,7 @@ const { getAggregatedLiveCandle, getLiveChartCandle, upsertLiveMinuteCandle } = 
 const { isDerivativeContractSymbol } = require('./symbolClassifier');
 const { isDhanLiveTickAllowed } = require('./marketCalendar');
 const { logSmaRibbonIndicatorResponse } = require('./smaRibbonResponseLogger');
-const {raw} = require("body-parser");
+const { raw } = require("body-parser");
 
 let io;
 const socketAlerts = new Map();
@@ -227,7 +227,7 @@ function trackSocketRequest(socket, token, promise) {
         if (current?.token === token) {
             socket.data.inFlightRequestByChannel.delete(token.inFlightKey);
         }
-    }).catch(() => {});
+    }).catch(() => { });
 }
 
 function isLatestSocketRequest(socket, token) {
@@ -2393,7 +2393,7 @@ function appendLiveIndicatorMovingAverageFields(target, source = {}, config = {}
 
     const maType = getConfiguredMovingAverageType(config);
     const hasSmoothing = getIndicatorField(source, "smoothingMA") !== undefined;
-    
+
     if (maType === "None" && !hasSmoothing) return target;
 
     const smoothingRaw = getIndicatorField(source, "smoothingMA");
@@ -2401,7 +2401,7 @@ function appendLiveIndicatorMovingAverageFields(target, source = {}, config = {}
 
     const bbUpperRaw = getIndicatorField(source, "bbUpper");
     const bbLowerRaw = getIndicatorField(source, "bbLower");
-    
+
     if (maType === "SMA + Bollinger Bands" || (bbUpperRaw !== undefined && bbLowerRaw !== undefined)) {
         target.bbupper = (bbUpperRaw !== null && bbUpperRaw !== undefined && Number.isFinite(Number(bbUpperRaw))) ? Number(bbUpperRaw) : null;
         target.bblower = (bbLowerRaw !== null && bbLowerRaw !== undefined && Number.isFinite(Number(bbLowerRaw))) ? Number(bbLowerRaw) : null;
@@ -2576,12 +2576,12 @@ function buildSmaRibbonDistanceDetailsRow(row = {}) {
         time: row.time,
         value: getSmaRibbonDistanceScalar(row)
     };
-    
+
     appendSmaRibbonDistanceFields(target, row);
-    
+
     // Maintain alias for backwards compatibility if needed by frontend
     target.consecutiveTightBars = target.tightBarCount || 0;
-    
+
     return target;
 }
 
@@ -2616,7 +2616,7 @@ function isLatestLiveIndicatorRequest(socket, streamKey, version) {
     return Number(socket.data.liveIndicatorRequestVersions?.get(streamKey) || 0) === version;
 }
 
-function clearMatchingLiveIndicatorSubscriptions(socketId, symbol, type, interval) {
+function clearMatchingLiveIndicatorSubscriptions(socketId, symbol, type, interval, requestId = null) {
     const socketSubs = store.indicatorSubscriptions.get(socketId);
     if (!socketSubs) return 0;
 
@@ -2631,8 +2631,16 @@ function clearMatchingLiveIndicatorSubscriptions(socketId, symbol, type, interva
         const subInterval = String(sub.interval || "ONE_MINUTE").toUpperCase();
 
         if (subSymbol === normalizedSymbol && subType === normalizedType && subInterval === normalizedInterval) {
-            socketSubs.delete(key);
-            removedCount += 1;
+            if (requestId) {
+                const subId = sub.id || sub.requestId || sub.instance_id || sub.instanceId || sub.indicatorId;
+                if (subId === requestId || key.endsWith(`_${requestId}`) || key.includes(requestId)) {
+                    socketSubs.delete(key);
+                    removedCount += 1;
+                }
+            } else if (!sub.id && !sub.requestId && !sub.instance_id && !sub.instanceId && !sub.indicatorId) {
+                socketSubs.delete(key);
+                removedCount += 1;
+            }
         }
     }
 
@@ -2966,7 +2974,7 @@ async function ensureLiveTickFullSubscription(cleanSymbol, token, exchange) {
         console.log(`[Socket] Dynamically subscribing to ${cleanSymbol} (${token}) on Dhan WebSocket...`);
         const { Quote } = require('dhanhq');
         await store.wsClient.subscribeSymbols(Quote, [[segment, String(token)]]);
-        
+
         recordSubscribedTokenMode(token, 3);
         console.log(`[Socket] Subscription successful: ${cleanSymbol} (${token}) in FULL mode!`);
         return currentSubscribedMode === 0;
@@ -3309,7 +3317,7 @@ function unregisterSocketLiveSymbol(socketId, cleanSymbol) {
             if (poller.exchange === "NSE" && store.indices && store.indices.some(idx => idx.token === poller.token)) {
                 segment = 0; // IDX
             }
-            
+
             (async () => {
                 try {
                     console.log(`[Socket] Dynamically unsubscribing from ${cleanSymbol} (${poller.token}) on Dhan WebSocket...`);
@@ -4226,9 +4234,10 @@ const connectSocket = (server) => {
                 let finalExchange = (exchange || (isCommodity ? "MCX" : "NSE")).toUpperCase();
                 liveIndicatorStreamKey = getLiveIndicatorStreamKey(uSym, type, finalInterval);
                 liveIndicatorRequestVersion = bumpLiveIndicatorRequestVersion(socket, liveIndicatorStreamKey);
-                const clearedSubscriptions = clearMatchingLiveIndicatorSubscriptions(socket.id, uSym, type, finalInterval);
+                const reqId = requestPayload.id || requestPayload.requestId || null;
+                const clearedSubscriptions = clearMatchingLiveIndicatorSubscriptions(socket.id, uSym, type, finalInterval, reqId);
                 if (clearedSubscriptions > 0) {
-                    console.log(`[LiveIndicator] Cleared ${clearedSubscriptions} stale subscription(s) for ${uSym} ${type} ${finalInterval}`);
+                    console.log(`[LiveIndicator] Cleared ${clearedSubscriptions} stale subscription(s) for ${uSym} ${type} ${finalInterval} (reqId: ${reqId || 'NONE'})`);
                 }
 
                 // Auto-detect NFO for options/futures
@@ -4388,7 +4397,7 @@ const connectSocket = (server) => {
                             ) || 0
                         ),
                         isLive: useAngelLiveResponse,
-                        source: useAngelLiveResponse ? "angel_one_live" : "database",
+                        source: useAngelLiveResponse ? "ws" : "database",
                         status: true
                     };
 
@@ -4480,7 +4489,7 @@ const connectSocket = (server) => {
                         symbol: uSym,
                         type,
                         isLive: useAngelLiveResponse,
-                        source: useAngelLiveResponse ? "angel_one_live" : "database",
+                        source: useAngelLiveResponse ? "ws" : "database",
                         data: [responseData]
                     };
 
@@ -4506,9 +4515,14 @@ const connectSocket = (server) => {
                         store.indicatorSubscriptions.set(socket.id, new Map());
                     }
                     const socketSubs = store.indicatorSubscriptions.get(socket.id);
-                    const reqId = requestPayload.id || JSON.stringify(requestPayload.body || requestPayload.length || 'default');
-                    socketSubs.set(`${uSym}_${type}_${finalInterval}_${reqId}`, {
+                    const targetId = requestPayload.id || requestPayload.requestId || requestPayload.instance_id || requestPayload.instanceId || requestPayload.indicatorId || null;
+                    const reqId = targetId || JSON.stringify(requestPayload.body || requestPayload.length || 'default');
+                    const subKey = `${uSym}_${type}_${finalInterval}_${reqId}`;
+                    socketSubs.set(subKey, {
                         ...requestPayload, // Preserve all parameters (length, source, etc.)
+                        id: targetId,
+                        requestId: targetId,
+                        instance_id: targetId,
                         symbol: uSym,
                         token: finalToken,
                         type,
@@ -4522,7 +4536,7 @@ const connectSocket = (server) => {
             } catch (err) {
                 console.error("[Socket Live Indicator] Error:", err.message);
                 const errorPayload = {
-                        success: false,
+                    success: false,
                     symbol: requestPayload?.symbol || null,
                     type: requestPayload?.type || null,
                     error: err.message,
@@ -4767,20 +4781,24 @@ const connectSocket = (server) => {
                 }
                 const socketSubs = store.indicatorSubscriptions.get(socket.id);
 
-                const reqId = requestPayload.id || JSON.stringify(requestPayload.body || requestPayload.length || 'default');
+                const targetId = requestPayload.id || requestPayload.requestId || requestPayload.instance_id || requestPayload.instanceId || requestPayload.indicatorId || null;
+                const reqId = targetId || JSON.stringify(requestPayload.body || requestPayload.length || 'default');
                 const subKey = `${uSym}_${type}_${finalInterval}_${reqId}`;
 
                 // Clear old matching subscription to apply the new values immediately
                 for (const [key, sub] of socketSubs.entries()) {
-                    if (requestPayload.id && sub.id === requestPayload.id) {
+                    if (targetId && (sub.id === targetId || sub.requestId === targetId || sub.instance_id === targetId || sub.instanceId === targetId || sub.indicatorId === targetId)) {
                         socketSubs.delete(key);
-                    } else if (!requestPayload.id && sub.symbol === uSym && sub.type === type && sub.interval === finalInterval) {
+                    } else if (!targetId && sub.symbol === uSym && sub.type === type && sub.interval === finalInterval && !sub.id && !sub.requestId) {
                         socketSubs.delete(key);
                     }
                 }
 
                 socketSubs.set(subKey, {
                     ...requestPayload,
+                    id: targetId,
+                    requestId: targetId,
+                    instance_id: targetId,
                     symbol: uSym,
                     token: finalToken,
                     type: type,
@@ -4899,6 +4917,118 @@ const connectSocket = (server) => {
             } catch (err) {
                 console.error("[Socket Update Indicator] Error:", err.message);
                 socket.emit(EVENTS.UPDATE_INDICATOR_RESPONSE, { success: false, error: err.message });
+            }
+        });
+
+        // --- UNSUBSCRIBE INDICATOR EVENT ---
+        socket.on(EVENTS.UNSUBSCRIBE_INDICATOR, (payload = {}) => {
+            const { symbol, type, interval, id, requestId, instance_id, instanceId, indicatorId, all } = payload || {};
+            const targetId = id || requestId || instance_id || instanceId || indicatorId || null;
+
+            try {
+                const store = require('./marketStore');
+                const socketSubs = store.indicatorSubscriptions.get(socket.id);
+                if (!socketSubs || socketSubs.size === 0) {
+                    return socket.emit(EVENTS.UNSUBSCRIBE_INDICATOR_RESPONSE, {
+                        success: true,
+                        message: "No active indicator subscriptions found for this client",
+                        removedCount: 0,
+                        id: targetId,
+                        requestId: targetId,
+                        instance_id: targetId,
+                        symbol: symbol || null,
+                        type: type || null,
+                        interval: interval || null,
+                        removedIds: []
+                    });
+                }
+
+                let removedCount = 0;
+                const removedIds = [];
+
+                if (all === true || (!symbol && !type && !interval && !targetId)) {
+                    // Unsubscribe from ALL indicators for this socket
+                    removedCount = socketSubs.size;
+                    for (const [key, sub] of socketSubs.entries()) {
+                        const subId = sub.id || sub.requestId || sub.instance_id || sub.instanceId || sub.indicatorId || key;
+                        removedIds.push(subId);
+                    }
+                    store.indicatorSubscriptions.delete(socket.id);
+                    console.log(`[Socket Unsubscribe] Cleared ALL (${removedCount}) indicator subscriptions for socket ${socket.id}`);
+                } else if (targetId) {
+                    // Unsubscribe by specific request ID / instance_id
+                    for (const [key, sub] of socketSubs.entries()) {
+                        const subId = sub.id || sub.requestId || sub.instance_id || sub.instanceId || sub.indicatorId;
+                        if (
+                            subId === targetId ||
+                            sub.id === targetId ||
+                            sub.requestId === targetId ||
+                            sub.instance_id === targetId ||
+                            sub.instanceId === targetId ||
+                            sub.indicatorId === targetId ||
+                            key.endsWith(`_${targetId}`) ||
+                            key.includes(targetId)
+                        ) {
+                            socketSubs.delete(key);
+                            removedIds.push(subId || targetId);
+                            removedCount++;
+                        }
+                    }
+                    if (socketSubs.size === 0) store.indicatorSubscriptions.delete(socket.id);
+                    console.log(`[Socket Unsubscribe] Cleared ${removedCount} subscription(s) with id/requestId=${targetId} for socket ${socket.id}`);
+                } else {
+                    // Unsubscribe by symbol / type / interval matching
+                    const normalizedSymbol = symbol ? normalizeTickSymbol(symbol) : null;
+                    const normalizedType = type ? String(type).toUpperCase() : null;
+                    const intervalMap = {
+                        "1": "ONE_MINUTE", "1m": "ONE_MINUTE", "one_minute": "ONE_MINUTE",
+                        "3": "THREE_MINUTE", "3m": "THREE_MINUTE", "three_minute": "THREE_MINUTE",
+                        "5": "FIVE_MINUTE", "5m": "FIVE_MINUTE", "five_minute": "FIVE_MINUTE",
+                        "10": "TEN_MINUTE", "10m": "TEN_MINUTE", "ten_minute": "TEN_MINUTE",
+                        "15": "FIFTEEN_MINUTE", "15m": "FIFTEEN_MINUTE", "fifteen_minute": "FIFTEEN_MINUTE",
+                        "30": "THIRTY_MINUTE", "30m": "THIRTY_MINUTE", "thirty_minute": "THIRTY_MINUTE",
+                        "60": "ONE_HOUR", "1h": "ONE_HOUR", "one_hour": "ONE_HOUR",
+                        "day": "ONE_DAY", "1d": "ONE_DAY", "d": "ONE_DAY", "one_day": "ONE_DAY"
+                    };
+                    const normalizedInterval = interval ? (intervalMap[String(interval).toLowerCase()] || String(interval).toUpperCase()) : null;
+
+                    for (const [key, sub] of socketSubs.entries()) {
+                        const matchSymbol = !normalizedSymbol || normalizeTickSymbol(sub.symbol) === normalizedSymbol;
+                        const matchType = !normalizedType || String(sub.type || "").toUpperCase() === normalizedType;
+                        const matchInterval = !normalizedInterval || String(sub.interval || "ONE_MINUTE").toUpperCase() === normalizedInterval;
+
+                        if (matchSymbol && matchType && matchInterval) {
+                            const subId = sub.id || sub.requestId || sub.instance_id || sub.instanceId || sub.indicatorId || key;
+                            socketSubs.delete(key);
+                            removedIds.push(subId);
+                            removedCount++;
+                        }
+                    }
+                    if (socketSubs.size === 0) store.indicatorSubscriptions.delete(socket.id);
+                    console.log(`[Socket Unsubscribe] Cleared ${removedCount} matching indicator subscription(s) for socket ${socket.id}`);
+                }
+
+                socket.emit(EVENTS.UNSUBSCRIBE_INDICATOR_RESPONSE, {
+                    success: true,
+                    message: `Unsubscribed ${removedCount} indicator subscription(s)`,
+                    removedCount,
+                    id: targetId || (removedIds.length === 1 ? removedIds[0] : null),
+                    requestId: targetId || (removedIds.length === 1 ? removedIds[0] : null),
+                    instance_id: targetId || (removedIds.length === 1 ? removedIds[0] : null),
+                    symbol: symbol || null,
+                    type: type || null,
+                    interval: interval || null,
+                    removedIds
+                });
+            } catch (err) {
+                console.error("[Socket Unsubscribe Indicator] Error:", err.message);
+                socket.emit(EVENTS.UNSUBSCRIBE_INDICATOR_RESPONSE, {
+                    success: false,
+                    error: err.message,
+                    id: targetId,
+                    requestId: targetId,
+                    instance_id: targetId
+                });
             }
         });
 
@@ -5221,7 +5351,7 @@ const handleIndicatorBroadcast = async (tick) => {
                     // BEFORE
                     // let dynamicTo = formatDate(new Date(), "15:30");
                     // AFTER
-                    let dynamicTo = formatDate(new Date(), "15:15");                    
+                    let dynamicTo = formatDate(new Date(), "15:15");
                     if (sub.interval === "ONE_MINUTE" || sub.interval === "THREE_MINUTE" || sub.interval === "FIVE_MINUTE") {
                         const fiveDaysAgo = new Date();
                         fiveDaysAgo.setDate(fiveDaysAgo.getDate() - 5);
@@ -5274,7 +5404,7 @@ const handleIndicatorBroadcast = async (tick) => {
                                 getPositiveNumber(tick.last_traded_price, tick.ltp, tick.close, latest.last_traded_price, latest.close) || 0
                             ),
                             isLive: true,
-                            source: "angel_one_live",
+                            source: "ws",
                             status: true
                         };
 
@@ -5363,7 +5493,7 @@ const handleIndicatorBroadcast = async (tick) => {
                             type: sub.type,
                             isLivePush: true,
                             isLive: true,
-                            source: "angel_one_live",
+                            source: "ws",
                             data: [livePushData]
                         };
 

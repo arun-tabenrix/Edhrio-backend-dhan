@@ -1,6 +1,5 @@
 
 const store = require('./marketStore');
-const { getHistoricalCandle } = require('./angelOne');
 const { formatDate, getCandlesWithCache } = require('./dbService');
 const { isDbConnectionError, retryTransientDbOperation } = require('./dbResilience');
 const { getExpectedIntradaySlots, getNseSessionForDate, isIntradayTimestampAllowed } = require('./marketCalendar');

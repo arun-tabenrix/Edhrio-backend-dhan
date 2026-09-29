@@ -24,7 +24,7 @@ module.exports = (sequelize, DataTypes) => {
     },
     // 🔹 User Mapping
     user_id: {
-      type: DataTypes.UUID,
+      type: DataTypes.STRING(8),
       allowNull: false
     },
 

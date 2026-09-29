@@ -627,6 +627,11 @@ async function manageWebSocket(loginData, io) {
                 store.subscribedTokens = new Set();
                 store.subscribedTokenModes = new Map();
             }
+        } else if (!open && !hasClient) {
+            if (!store.wsLastClosedLogAt || now - store.wsLastClosedLogAt > 600000) {
+                store.wsLastClosedLogAt = now;
+                console.log("[MarketMonitor] 🌙 Market is currently CLOSED (Weekend / Off-Hours). WebSocket connection is dormant.");
+            }
         } else if (open && hasClient) {
             if (!store.subscriptions) {
                 store.subscriptions = { nse: false, mcx: false };

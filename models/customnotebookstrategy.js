@@ -20,7 +20,7 @@ module.exports = (sequelize, DataTypes) => {
       primaryKey: true,
       allowNull: false,
     },
-    userId: DataTypes.UUID,
+    userId: DataTypes.STRING(8),
     name: DataTypes.STRING,
     strategy_type: DataTypes.STRING,
     language: DataTypes.STRING,
