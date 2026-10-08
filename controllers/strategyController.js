@@ -3,8 +3,10 @@ const path = require('path');
 const { runStrategy } = require('../strategy');
 
 const axios = require('axios');
+const { Op } = require('sequelize');
 const marketStore = require('../services/marketStore');
 const smartApi = require('../services/smartApi');
+const { UserStrategy, User } = require('../models');
 
 // Simple in-memory cache — 5 minute TTL
 const cache = new Map();
@@ -284,136 +286,246 @@ const forwardToPredict = async (req, res) => {
 module.exports.generateInternalBoslimCache = generateInternalBoslimCache;
 module.exports.forwardToPredict = forwardToPredict;
 
-// POST /api/strategy/evaluate-python
-// Forwards fetched historical data to the local Python FastAPI server for strategy evaluation
-const evaluatePythonStrategy = async (req, res) => {
+// ==========================================
+// User Strategies CRUD Controllers
+// ==========================================
+
+// POST /api/strategy/user-strategies
+const createUserStrategy = async (req, res) => {
     try {
-        const symbol = (req.query.symbol || req.body.symbol || 'BOSLIM').toUpperCase();
-        const interval = (req.query.interval || req.body.interval || 'FIVE_MINUTE').toUpperCase();
+        const { userId, strategyName, strategyType, language, code, isActive, isDeployed } = req.body;
+        const finalUserId = userId || (req.user && req.user.id);
 
-        // Accept dynamic strategy name, parameters, OR full python code from frontend
-        const strategy = req.body.strategy || 'MACD_RSI';
-        const params = req.body.params || {};
-        const strategy_code = req.body.strategy_code || null;
-
-        const token = marketStore.symbolToTokenMaster && (marketStore.symbolToTokenMaster[symbol] || marketStore.symbolToTokenMaster[`${symbol}:NSE`]);
-        if (!token) {
-            return res.status(400).json({ success: false, error: `Symbol ${symbol} not found in master` });
+        if (!finalUserId) {
+            return res.status(400).json({ success: false, message: 'userId is required' });
+        }
+        if (!strategyName || typeof strategyName !== 'string' || !strategyName.trim()) {
+            return res.status(400).json({ success: false, message: 'strategyName is required' });
         }
 
-        // Fetch historical data from Angel One API
-        let angelData = [];
-        try {
-            const toDateObj = new Date();
-            const fromDateObj = new Date();
-            // Angel One API restricts intraday data to max 30 days per request
-            fromDateObj.setDate(fromDateObj.getDate() - 30);
+        const trimmedStrategyName = strategyName.trim();
 
-            const pad = (n) => String(n).padStart(2, '0');
-            const formatAngel = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-
-            const apiRes = await smartApi.getCandleData({
-                exchange: "NSE",
-                symboltoken: token,
-                interval: interval,
-                fromdate: formatAngel(fromDateObj),
-                todate: formatAngel(toDateObj)
-            });
-
-            if (apiRes && apiRes.status && apiRes.data) {
-                angelData = apiRes.data;
+        // Check if strategy with the same name already exists for this user (case-insensitive)
+        const existingStrategy = await UserStrategy.findOne({
+            where: {
+                userId: String(finalUserId),
+                strategyName: {
+                    [Op.iLike]: trimmedStrategyName
+                }
             }
-        } catch (err) {
-            console.error("Angel One getCandleData failed:", err.message);
-            return res.status(500).json({ success: false, error: "Angel One historical fetch failed: " + err.message });
-        }
-
-        if (angelData.length === 0) {
-            return res.status(404).json({ success: false, error: "No historical data found for symbol " + symbol });
-        }
-
-        const formattedHistorical = angelData.map(c => {
-            return {
-                datetime: c[0].replace('T', ' ').substring(0, 19),
-                open: c[1],
-                high: c[2],
-                low: c[3],
-                close: c[4],
-                volume: c[5]
-            };
         });
 
-        // Send to Python FastAPI
-        const payload = {
-            symbol: symbol,
-            interval: interval,
-            strategy: strategy,
-            params: params,
-            strategy_code: strategy_code,
-            historical_data: formattedHistorical
-        };
+        if (existingStrategy) {
+            return res.status(400).json({
+                success: false,
+                message: 'Strategy Name is already existing, Try with new name or different.'
+            });
+        }
 
-        const targetUrl = 'http://127.0.0.1:5000/api/evaluate-strategy';
+        const newStrategy = await UserStrategy.create({
+            userId: String(finalUserId),
+            strategyName: trimmedStrategyName,
+            strategyType: strategyType || null,
+            language: language || null,
+            code: code || null,
+            isActive: isActive !== undefined ? Boolean(isActive) : false,
+            isDeployed: isDeployed !== undefined ? Boolean(isDeployed) : false,
+        });
 
-        try {
-            const response = await axios.post(targetUrl, payload, {
-                headers: { 'Content-Type': 'application/json' },
-                timeout: 30000 // Strategy evaluation might take a few seconds
+        return res.status(201).json({
+            success: true,
+            message: 'User strategy created successfully',
+            data: newStrategy
+        });
+    } catch (err) {
+        console.error('[Strategy.createUserStrategy] Error:', err.message);
+        return res.status(500).json({ success: false, error: err.message });
+    }
+};
+
+// GET /api/strategy/user-strategies
+// Supports fetching all strategies for a user (with pagination & strategyType filter) OR a particular strategy if id / strategyId is provided
+const getUserStrategies = async (req, res) => {
+    try {
+        const { userId: queryUserId, id, strategyId, strategyType, limit, offset } = req.query;
+        const finalUserId = queryUserId || (req.user && req.user.id);
+        const targetStrategyId = id || strategyId || req.params.id;
+
+        // 1. Fetch particular strategy for the user
+        if (targetStrategyId) {
+            const where = { id: targetStrategyId };
+            if (finalUserId) {
+                where.userId = String(finalUserId);
+            }
+
+            const strategy = await UserStrategy.findOne({
+                where,
+                include: [
+                    {
+                        model: User,
+                        as: 'user',
+                        attributes: ['id', 'firstName', 'lastName', 'email']
+                    }
+                ]
             });
 
-            let finalData = response.data;
-
-            // Map utc_datetime (Unix) and ist_datetime into each object in the data array
-            if (Array.isArray(finalData)) {
-                finalData = finalData.map(item => {
-                    // Get candle time from the item's datetime or via its index mapping
-                    let candleTimeStr = item.datetime;
-                    if (!candleTimeStr && item.index !== undefined && formattedHistorical[item.index]) {
-                        candleTimeStr = formattedHistorical[item.index].datetime;
-                    }
-
-                    if (candleTimeStr) {
-                        // candleTimeStr is IST (e.g. "2026-06-11 09:15:00"). Parse it correctly.
-                        const d = new Date(candleTimeStr.replace(' ', 'T') + "+05:30");
-                        item.utc_datetime = Math.floor(d.getTime() / 1000); // Unix timestamp in seconds
-                        item.ist_datetime = candleTimeStr;
-                    } else {
-                        // Fallback if no candle mapping is found
-                        const now = new Date();
-                        item.utc_datetime = Math.floor(now.getTime() / 1000);
-                        const istDate = new Date(now.getTime() + (330 * 60 * 1000));
-                        item.ist_datetime = istDate.toISOString().replace('Z', '+05:30');
-                    }
-                    return item;
-                });
+            if (!strategy) {
+                return res.status(404).json({ success: false, message: 'Strategy not found' });
             }
 
             return res.json({
                 success: true,
-                symbol: symbol,
-                total_candles_processed: formattedHistorical.length,
-                data: finalData,
-                message: strategy_code ? "Executed custom python code successfully." : "Built-in strategy applied"
+                data: strategy
             });
-
-        } catch (error) {
-            const pythonError = error.response ? error.response.data : error.message;
-            console.error("Error from Python API:", pythonError);
-
-            // Clean up the error message for the frontend
-            let errorMessage = pythonError;
-            if (pythonError && pythonError.detail) {
-                errorMessage = pythonError.detail;
-            } else if (typeof pythonError === 'object') {
-                errorMessage = JSON.stringify(pythonError);
-            }
-
-            const statusCode = error.response ? error.response.status : 500;
-            return res.status(statusCode).json({ success: false, error: errorMessage });
         }
 
+        // 2. Fetch all strategies for the specified user
+        if (!finalUserId) {
+            return res.status(400).json({ success: false, message: 'userId is required to fetch user strategies' });
+        }
+
+        const where = { userId: String(finalUserId) };
+        if (strategyType) {
+            where.strategyType = strategyType;
+        }
+
+        const parsedLimit = parseInt(limit, 10) || 100;
+        const parsedOffset = parseInt(offset, 10) || 0;
+
+        const { count, rows } = await UserStrategy.findAndCountAll({
+            where,
+            limit: parsedLimit,
+            offset: parsedOffset,
+            order: [['createdAt', 'DESC']],
+            include: [
+                {
+                    model: User,
+                    as: 'user',
+                    attributes: ['id', 'firstName', 'lastName', 'email']
+                }
+            ]
+        });
+
+        return res.json({
+            success: true,
+            total: count,
+            limit: parsedLimit,
+            offset: parsedOffset,
+            data: rows
+        });
     } catch (err) {
-        console.error('[Strategy.evaluatePythonStrategy] Error:', err.message);
+        console.error('[Strategy.getUserStrategies] Error:', err.message);
+        return res.status(500).json({ success: false, error: err.message });
+    }
+};
+
+// GET /api/strategy/user-strategies/:id
+const getUserStrategyById = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { userId: queryUserId } = req.query;
+        const finalUserId = queryUserId || (req.user && req.user.id);
+
+        const where = { id };
+        if (finalUserId) {
+            where.userId = String(finalUserId);
+        }
+
+        const strategy = await UserStrategy.findOne({
+            where,
+            include: [
+                {
+                    model: User,
+                    as: 'user',
+                    attributes: ['id', 'firstName', 'lastName', 'email']
+                }
+            ]
+        });
+
+        if (!strategy) {
+            return res.status(404).json({ success: false, message: 'Strategy not found' });
+        }
+
+        return res.json({
+            success: true,
+            data: strategy
+        });
+    } catch (err) {
+        console.error('[Strategy.getUserStrategyById] Error:', err.message);
+        return res.status(500).json({ success: false, error: err.message });
+    }
+};
+
+// PUT /api/strategy/user-strategies/:id or PUT /api/strategy/user-strategies
+const updateUserStrategy = async (req, res) => {
+    try {
+        const targetId = req.params.id || req.body.id || req.query.id;
+        const finalUserId = req.body.userId || req.query.userId || (req.user && req.user.id);
+
+        if (!targetId) {
+            return res.status(400).json({ success: false, message: 'Strategy id is required' });
+        }
+
+        const where = { id: targetId };
+        if (finalUserId) {
+            where.userId = String(finalUserId);
+        }
+
+        const strategy = await UserStrategy.findOne({ where });
+        if (!strategy) {
+            return res.status(404).json({ success: false, message: 'Strategy not found' });
+        }
+
+        const { strategyName, strategyType, language, code, isActive, isDeployed } = req.body;
+
+        if (strategyName !== undefined) strategy.strategyName = strategyName;
+        if (strategyType !== undefined) strategy.strategyType = strategyType;
+        if (language !== undefined) strategy.language = language;
+        if (code !== undefined) strategy.code = code;
+        if (isActive !== undefined) strategy.isActive = Boolean(isActive);
+        if (isDeployed !== undefined) strategy.isDeployed = Boolean(isDeployed);
+
+        await strategy.save();
+
+        return res.json({
+            success: true,
+            message: 'User strategy updated successfully',
+            data: strategy
+        });
+    } catch (err) {
+        console.error('[Strategy.updateUserStrategy] Error:', err.message);
+        return res.status(500).json({ success: false, error: err.message });
+    }
+};
+
+// DELETE /api/strategy/user-strategies/:id or DELETE /api/strategy/user-strategies
+const deleteUserStrategy = async (req, res) => {
+    try {
+        const targetId = req.params.id || req.query.id || req.body.id;
+        const finalUserId = req.query.userId || req.body.userId || (req.user && req.user.id);
+
+        if (!targetId) {
+            return res.status(400).json({ success: false, message: 'Strategy id is required' });
+        }
+
+        const where = { id: targetId };
+        if (finalUserId) {
+            where.userId = String(finalUserId);
+        }
+
+        const strategy = await UserStrategy.findOne({ where });
+        if (!strategy) {
+            return res.status(404).json({ success: false, message: 'Strategy not found' });
+        }
+
+        await strategy.destroy();
+
+        return res.json({
+            success: true,
+            message: 'User strategy deleted successfully'
+        });
+    } catch (err) {
+        console.error('[Strategy.deleteUserStrategy] Error:', err.message);
         return res.status(500).json({ success: false, error: err.message });
     }
 };
@@ -461,7 +573,11 @@ const getScannerDashboard = async (req, res) => {
     }
 };
 
-module.exports.evaluatePythonStrategy = evaluatePythonStrategy;
+module.exports.createUserStrategy = createUserStrategy;
+module.exports.getUserStrategies = getUserStrategies;
+module.exports.getUserStrategyById = getUserStrategyById;
+module.exports.updateUserStrategy = updateUserStrategy;
+module.exports.deleteUserStrategy = deleteUserStrategy;
 module.exports.getScannerDashboard = getScannerDashboard;
 
 // POST /api/strategy/run-scanner

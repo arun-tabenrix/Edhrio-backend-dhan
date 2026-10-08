@@ -5,6 +5,7 @@ const smartApi = require('../smartApi');
 const store = require('../marketStore');
 const db = require('./db');
 const { getNseSessionForDate, minutesToHHMM, timeToMinutes, isNseTradingDate } = require('../marketCalendar');
+const { generate_payload } = require('./calculate_parameters');
 
 // DB query replaces HIST_FOLDER
 const PREDICTION_INTERVAL_MINUTES = 5;
@@ -132,8 +133,8 @@ async function fetchWithRetry(symbol, token, interval, fromDateStr, toDateStr, r
             if (hist && (hist.data || Array.isArray(hist))) {
                 return { status: true, data: Array.isArray(hist) ? hist : hist.data };
             }
-        } catch(e) {
-            console.log(`[Attempt ${i+1}/${retries}] Failed to fetch ${symbol}: ${e.message}`);
+        } catch (e) {
+            console.log(`[Attempt ${i + 1}/${retries}] Failed to fetch ${symbol}: ${e.message}`);
             if (i < retries - 1) {
                 console.log(`Waiting 5 seconds before retry...`);
                 await sleep(5000);
@@ -144,66 +145,66 @@ async function fetchWithRetry(symbol, token, interval, fromDateStr, toDateStr, r
 }
 
 async function getRawDataFromDB(symbol) {
-  const pool = db.getDB();
-  const res = await pool.query("SELECT to_char(timestamp, 'YYYY-MM-DD HH24:MI:SS') AS datetime, open, high, low, close, volume FROM historical_candles5m WHERE symbol = $1 ORDER BY datetime ASC", [symbol]);
-  return res.rows.map(r => ({
-    datetime: String(r.datetime),
-    exchange_code: "NSE",
-    stock_code: symbol,
-    open: Number(r.open),
-    high: Number(r.high),
-    low: Number(r.low),
-    close: Number(r.close),
-    volume: Number(r.volume || 0),
-  }));
+    const pool = db.getDB();
+    const res = await pool.query("SELECT to_char(timestamp, 'YYYY-MM-DD HH24:MI:SS') AS datetime, open, high, low, close, volume FROM historical_candles5m WHERE symbol = $1 ORDER BY datetime ASC", [symbol]);
+    return res.rows.map(r => ({
+        datetime: String(r.datetime),
+        exchange_code: "NSE",
+        stock_code: symbol,
+        open: Number(r.open),
+        high: Number(r.high),
+        low: Number(r.low),
+        close: Number(r.close),
+        volume: Number(r.volume || 0),
+    }));
 }
 
 async function fillGapForSymbol(symbol, rawData, toDateStr) {
-  if (rawData.length === 0) return rawData;
-  const lastRow = rawData[rawData.length - 1];
-  let lastDt = lastRow.datetime;
-  
-  const d = new Date(lastDt);
-  if (isNaN(d.getTime())) return rawData;
-  
-  const pad = n => String(n).padStart(2, '0');
-  const fromDateStr = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  
-  if (fromDateStr >= toDateStr) return rawData;
-  
-  try {
-    const token = store.symbolToTokenMaster?.[symbol] || (store.stocks || []).find(s => s.name === symbol)?.token;
-    if (!token) return rawData;
-    
-    // Robust Fetcher with Retries
-    const hist = await fetchWithRetry(symbol, token, "FIVE_MINUTE", fromDateStr, toDateStr);
-    
-    if (hist && hist.data) {
-        const pool = db.getDB();
-        let inserted = 0;
-        for (const candle of hist.data) {
-            const candleDate = new Date(candle[0]);
-            const candleDtStr = `${candleDate.getFullYear()}-${pad(candleDate.getMonth()+1)}-${pad(candleDate.getDate())} ${pad(candleDate.getHours())}:${pad(candleDate.getMinutes())}:00`;
-            if (candleDate > d) {
-                const newRow = {
-                    datetime: candleDtStr,
-                    exchange_code: "NSE",
-                    stock_code: symbol,
-                    open: parseFloat(candle[1]),
-                    high: parseFloat(candle[2]),
-                    low: parseFloat(candle[3]),
-                    close: parseFloat(candle[4]),
-                    volume: parseInt(candle[5], 10),
-                };
-                if (!Number.isFinite(newRow.volume) || newRow.volume < 0) {
-                    continue;
-                }
-                if (!isPredictionTradingCandle(newRow, toDateStr)) {
-                    continue;
-                }
-                rawData.push(newRow);
-                
-                await pool.query(`
+    if (rawData.length === 0) return rawData;
+    const lastRow = rawData[rawData.length - 1];
+    let lastDt = lastRow.datetime;
+
+    const d = new Date(lastDt);
+    if (isNaN(d.getTime())) return rawData;
+
+    const pad = n => String(n).padStart(2, '0');
+    const fromDateStr = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+    if (fromDateStr >= toDateStr) return rawData;
+
+    try {
+        const token = store.symbolToTokenMaster?.[symbol] || (store.stocks || []).find(s => s.name === symbol)?.token;
+        if (!token) return rawData;
+
+        // Robust Fetcher with Retries
+        const hist = await fetchWithRetry(symbol, token, "FIVE_MINUTE", fromDateStr, toDateStr);
+
+        if (hist && hist.data) {
+            const pool = db.getDB();
+            let inserted = 0;
+            for (const candle of hist.data) {
+                const candleDate = new Date(candle[0]);
+                const candleDtStr = `${candleDate.getFullYear()}-${pad(candleDate.getMonth() + 1)}-${pad(candleDate.getDate())} ${pad(candleDate.getHours())}:${pad(candleDate.getMinutes())}:00`;
+                if (candleDate > d) {
+                    const newRow = {
+                        datetime: candleDtStr,
+                        exchange_code: "NSE",
+                        stock_code: symbol,
+                        open: parseFloat(candle[1]),
+                        high: parseFloat(candle[2]),
+                        low: parseFloat(candle[3]),
+                        close: parseFloat(candle[4]),
+                        volume: parseInt(candle[5], 10),
+                    };
+                    if (!Number.isFinite(newRow.volume) || newRow.volume < 0) {
+                        continue;
+                    }
+                    if (!isPredictionTradingCandle(newRow, toDateStr)) {
+                        continue;
+                    }
+                    rawData.push(newRow);
+
+                    await pool.query(`
                   INSERT INTO historical_candles5m (symbol, timestamp, open, high, low, close, volume) 
                   VALUES ($1, $2, $3, $4, $5, $6, $7)
                   ON CONFLICT(symbol, timestamp) DO UPDATE SET
@@ -213,24 +214,24 @@ async function fillGapForSymbol(symbol, rawData, toDateStr) {
                     close = EXCLUDED.close,
                     volume = EXCLUDED.volume
                 `, [symbol, candleDtStr, newRow.open, newRow.high, newRow.low, newRow.close, newRow.volume]);
-                inserted++;
+                    inserted++;
+                }
+            }
+            if (inserted > 0) {
+                console.log(`Filled gaps for ${symbol}: inserted ${inserted} new candles up to ${toDateStr}`);
             }
         }
-        if (inserted > 0) {
-            console.log(`Filled gaps for ${symbol}: inserted ${inserted} new candles up to ${toDateStr}`);
-        }
+    } catch (e) {
+        console.warn(`Could not fill gap for ${symbol}:`, e.message);
     }
-  } catch (e) {
-    console.warn(`Could not fill gap for ${symbol}:`, e.message);
-  }
-  
-  return rawData;
+
+    return rawData;
 }
 
 async function processSymbol(symbol, targetDateStr) {
     try {
         let rawData = await getRawDataFromDB(symbol);
-        
+
         // Define exact max bound
         // BEFORE
         //const maxToDateStr = `${targetDateStr} 15:25`;
@@ -240,20 +241,20 @@ async function processSymbol(symbol, targetDateStr) {
         const maxToDateStr = `${targetDateStr} ${minutesToHHMM(maxToDateLastStart)}`;
 
         rawData = await fillGapForSymbol(symbol, rawData, maxToDateStr);
-        
+
         const filterResult = filterPredictionTradingCandles(rawData, maxToDateStr);
         rawData = filterResult.filtered;
         if (filterResult.skipped > 0) {
             console.log(`[PayloadFilter] ${symbol}: skipped ${filterResult.skipped} non-trading/out-of-window candles before payload generation`);
         }
-        
+
         // Deep scan and calculation using existing calculate_parameters.js
         const processed = await generate_payload(rawData);
-        
+
         const targetPayload = processed.slice(-300);
         validateTargetPayload(symbol, targetPayload, targetDateStr);
         const boundary = getPayloadBoundary(targetPayload);
-        
+
         // Save strictly 300 rows as JSON to DB symbol_payloads
         const pool = db.getDB();
         await pool.query(`
@@ -261,12 +262,12 @@ async function processSymbol(symbol, targetDateStr) {
           VALUES ($1, $2, CURRENT_TIMESTAMP)
           ON CONFLICT(symbol) DO UPDATE SET historic_data = EXCLUDED.historic_data, updated_at = CURRENT_TIMESTAMP
         `, [symbol, JSON.stringify({ historic_data: targetPayload })]);
-        
+
         console.log(
             `Processed ${symbol}: Payload has exactly ${targetPayload.length} candles from ${boundary.firstDateTime} to ${boundary.lastDateTime}`
         );
-    } catch(e) {
-        console.error(`Error processing ${symbol}:`, e);
+    } catch (e) {
+        console.error(`Error processing ${symbol}:`, e.message || e);
     }
 }
 
@@ -293,17 +294,17 @@ async function updateHistoricalCandles(symbols, targetDateStr) {
         await sleep(1500); // Respect API rate limits
     }
 
-    console.log(`[PHASE 1] ✅ historical_candles5m update complete for all symbols.`);
+    console.log(`[PHASE 1] historical_candles5m update complete for all symbols.`);
 }
 
 async function performCalculations() {
     const pool = db.getDB();
     const res = await pool.query('SELECT DISTINCT symbol FROM historical_candles5m');
     const symbols = res.rows.map(r => r.symbol);
-    
+
     const now = new Date();
     const pad = n => String(n).padStart(2, '0');
-    const targetDateStr = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
+    const targetDateStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
     // const targetDateStr = "2026-07-31";
 
     if (!isNseTradingDate(targetDateStr)) {
@@ -325,9 +326,9 @@ async function performCalculations() {
             await sleep(1500);
         }
     }
-    
+
     console.log(`\n=================================================`);
-    console.log(`✅ [DEEP SCAN COMPLETE] symbol_payloads has been fully updated for today!`);
+    console.log(`[DEEP SCAN COMPLETE] symbol_payloads has been fully updated for today!`);
     console.log(`=================================================\n`);
 }
 
@@ -337,27 +338,27 @@ async function loop() {
     if (fs.existsSync(LAST_RUN_FILE)) {
         lastProcessedDate = fs.readFileSync(LAST_RUN_FILE, 'utf8').trim();
     }
-    
+
     console.log("Starting Post-Market Calculation Engine. Waiting for 15:45 every day...");
-    
+
     while (true) {
         const now = new Date();
         const pad = n => String(n).padStart(2, '0');
         const currentDateStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-        
+
         const isPastTriggerTime = now.getHours() > 15 || (now.getHours() === 15 && now.getMinutes() >= 45);
         const alreadyProcessedToday = (lastProcessedDate === currentDateStr);
-        
+
         if (isPastTriggerTime && !alreadyProcessedToday) {
             if (!isNseTradingDate(currentDateStr)) {
-                console.log(`[Post-Market Engine] 🌙 Today (${currentDateStr}) is a non-trading day (Weekend / Holiday). Post-market calculations skipped.`);
+                console.log(`[Post-Market Engine] Today (${currentDateStr}) is a non-trading day (Weekend / Holiday). Post-market calculations skipped.`);
                 lastProcessedDate = currentDateStr;
-                try { fs.writeFileSync(LAST_RUN_FILE, currentDateStr); } catch (e) {}
+                try { fs.writeFileSync(LAST_RUN_FILE, currentDateStr); } catch (e) { }
             } else {
                 console.log(`\n=================================================`);
                 console.log(`[${now.toLocaleTimeString()}] Triggering Post-Market Calculations!`);
                 console.log(`=================================================`);
-                
+
                 try {
                     await performCalculations();
                     lastProcessedDate = currentDateStr; // Mark as done for today in memory
@@ -367,7 +368,7 @@ async function loop() {
                 }
             }
         }
-        
+
         // Check time every 60 seconds
         await new Promise(r => setTimeout(r, 60000));
     }

@@ -2,7 +2,7 @@
 /** @type {import('sequelize-cli').Migration} */
 module.exports = {
   async up(queryInterface, Sequelize) {
-    await queryInterface.createTable('custom_notebook_strategies', {
+    await queryInterface.createTable('user_strategies', {
       id: {
         allowNull: false,
         primaryKey: true,
@@ -10,71 +10,56 @@ module.exports = {
         defaultValue: Sequelize.UUIDV4,
       },
       userId: {
-        type: Sequelize.UUID,
+        type: Sequelize.STRING(8),
         allowNull: false,
-        references: {
-          model: "Users",
-          key: "id",
-        },
-        onUpdate: "CASCADE",
-        onDelete: "CASCADE",
       },
-      name: {
+      strategyName: {
         type: Sequelize.STRING,
-        allowNull: true
+        allowNull: false,
       },
-      strategy_type: {
+      strategyType: {
         type: Sequelize.STRING,
-        allowNull: true
+        allowNull: true,
       },
       language: {
         type: Sequelize.STRING,
-        allowNull: true
+        allowNull: true,
       },
       code: {
-        type: Sequelize.TEXT
-      },
-      config: {
-        type: Sequelize.JSONB,
-        allowNull: true
-      },
-      version: {
-        type: Sequelize.INTEGER,
-        allowNull: true
+        type: Sequelize.TEXT,
+        allowNull: true,
       },
       isActive: {
         type: Sequelize.BOOLEAN,
         allowNull: false,
-        defaultValue: false
+        defaultValue: false,
       },
       isDeployed: {
         type: Sequelize.BOOLEAN,
         allowNull: false,
-        defaultValue: false
+        defaultValue: false,
       },
       createdAt: {
         allowNull: false,
-        type: Sequelize.DATE
+        type: Sequelize.DATE,
+        defaultValue: Sequelize.literal('CURRENT_TIMESTAMP'),
       },
       updatedAt: {
         allowNull: false,
-        type: Sequelize.DATE
-      }
+        type: Sequelize.DATE,
+        defaultValue: Sequelize.literal('CURRENT_TIMESTAMP'),
+      },
     });
 
-    await queryInterface.addIndex("custom_notebook_strategies", ["userId"], {
-      name: "custom_notebook_strategies_user_id_index",
+    await queryInterface.addIndex('user_strategies', ['userId'], {
+      name: 'user_strategies_user_id_index',
     });
 
-    await queryInterface.addIndex(
-      "custom_notebook_strategies",
-      ["strategy_type"],
-      {
-        name: "custom_notebook_strategies_strategy_type_index",
-      }
-    );
+    await queryInterface.addIndex('user_strategies', ['strategyType'], {
+      name: 'user_strategies_strategy_type_index',
+    });
   },
   async down(queryInterface, Sequelize) {
-    await queryInterface.dropTable('custom_notebook_strategies');
-  }
+    await queryInterface.dropTable('user_strategies');
+  },
 };

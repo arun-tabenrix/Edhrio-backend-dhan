@@ -38,8 +38,11 @@ module.exports = (sequelize, DataTypes) => {
     timestamps: true,
   });
   User.associate = models => {
-    // User.hasMany(models.CustomIndicator, { foreignKey: 'userId', onDelete: 'CASCADE' });
-    // User.hasMany(models.CreateAlert, { foreignKey: 'userId', onDelete: 'CASCADE' });
+    User.hasMany(models.UserStrategy, {
+      foreignKey: 'userId',
+      as: 'strategies',
+      onDelete: 'CASCADE',
+    });
   };
   return User;
 };

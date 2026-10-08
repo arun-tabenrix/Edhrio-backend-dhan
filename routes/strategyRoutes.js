@@ -1,6 +1,29 @@
 const express = require('express');
 const router = express.Router();
-const { getMarkers, forwardToPredict, evaluatePythonStrategy, getScannerDashboard, runDynamicScanner } = require('../controllers/strategyController');
+
+const {
+    getMarkers,
+    forwardToPredict,
+    getScannerDashboard,
+    runDynamicScanner,
+    generateInternalBoslimCache,
+    createUserStrategy,
+    getUserStrategies,
+    getUserStrategyById,
+    updateUserStrategy,
+    // deleteUserStrategy
+} = require('../controllers/strategyController');
+
+/**
+ * User Strategies Endpoints (/api/strategy/user-strategies)
+ */
+router.post('/user-strategies', createUserStrategy);
+router.get('/user-strategies', getUserStrategies);
+router.get('/user-strategies/:id', getUserStrategyById);
+router.put('/user-strategies/:id', updateUserStrategy);
+router.put('/user-strategies', updateUserStrategy);
+// router.delete('/user-strategies/:id', deleteUserStrategy);
+// router.delete('/user-strategies', deleteUserStrategy);
 
 /**
  * GET /api/strategy/markers
@@ -8,14 +31,10 @@ const { getMarkers, forwardToPredict, evaluatePythonStrategy, getScannerDashboar
 router.get('/markers', getMarkers);
 
 // GET /api/strategy/internal-sync
-const { generateInternalBoslimCache } = require('../controllers/strategyController');
 router.get('/internal-sync', generateInternalBoslimCache);
 
 // POST /api/strategy/predict
 router.all('/predict', forwardToPredict);
-
-// POST /api/strategy/evaluate-python
-router.post('/evaluate-python', evaluatePythonStrategy);
 
 const authMiddleware = require('../middleware/authMiddleware');
 
@@ -85,4 +104,4 @@ module.exports = router;
 
 
 
-
+
