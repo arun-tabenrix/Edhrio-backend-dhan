@@ -1,0 +1,11 @@
+{
+  "enabled": true,
+  "testRunDate": "2026-07-23",
+  "testRunHour": 15,
+  "testRunMinute": 58,
+  "targetHour": 9,
+  "targetMinute": 15,
+  "source": "runtime_api",
+  "runId": "2026-07-23|15:58|1784802447685",
+  "updated_at": "2026-07-23T10:27:27.684Z"
+}
