@@ -44,6 +44,9 @@ const { startCronScheduler: startLive5mIngestor } = require("./scripts/live_5m_c
 const { startPostMarketCandleRepair } = require("./services/postMarketCandleRepairService");
 const { fetchAndSaveNseHolidays } = require("./scripts/sync_nse_holidays");
 const { loadDynamicHolidays } = require("./services/marketCalendar");
+const publicRoutes = require("./routes/publicRoutes");
+const { startLandingSchedulers } = require("./services/landingSyncService");
+const { initIndicesSocket } = require("./services/indicesSocketService");
 
 const app = express();
 app.use(express.static('public'));
@@ -60,6 +63,9 @@ const io = getIO();
 
 const alertService = require("./services/alertService");
 alertService.init(io);
+
+// Dedicated Indices WebSocket service (native WS + Socket.IO /indices)
+initIndicesSocket(server, io);
 
 const HOST = process.env.HOST || "0.0.0.0";
 const PORT = process.env.PORT || 5000;
@@ -137,6 +143,7 @@ app.use("/api/backtest", backtestRoutes);
 app.use("/api/trades", tradeRoutes);
 app.use("/api/strategy", strategyRoutes);
 app.use("/api", predictionRouter);
+app.use("/api/public", publicRoutes);
 
 
 app.get("/", (req, res) => {
@@ -236,6 +243,7 @@ async function bootstrap() {
 
           await manageWebSocket(loginData, io);
           startSchedulers();
+          startLandingSchedulers();
 
           startPredictionServices(); // Start collectors/gap filler; scheduler is already armed.
           startupState.marketFeedsReady = true;

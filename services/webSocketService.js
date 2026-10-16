@@ -3,6 +3,7 @@ const store = require("./marketStore");
 const EVENTS = require("../constants/socketEvents");
 const alertService = require("./alertService");
 const { handleIndicatorBroadcast, handleMasterWatchlistTickBroadcast } = require('./socket');
+const { handleIndexTick } = require('./indicesSocketService');
 const { getLiveChartCandle, parseExchangeTimeToMs, upsertLiveMinuteCandle } = require("./liveCandleUtils");
 const {
     clearDhanWebSocketCooldown,
@@ -281,14 +282,14 @@ function formatDhanTick(data) {
 
 async function sendDhanSubscription(wsClient, symbolsList) {
     if (!wsClient || symbolsList.length === 0) return;
-    
+
     const CHUNK_SIZE = 100;
     for (let i = 0; i < symbolsList.length; i += CHUNK_SIZE) {
         const batch = symbolsList.slice(i, i + CHUNK_SIZE);
         try {
             console.log(`[WebSocket] Subscribing to batch of ${batch.length} instruments on Dhan...`);
             await wsClient.subscribeSymbols(Quote, batch);
-            
+
             const tokensOnly = batch.map(b => b[1]);
             recordSubscribedTokens(tokensOnly, 2);
         } catch (err) {
@@ -321,9 +322,9 @@ async function subscribeNSE(wsClient) {
 
     const nearMonthFutures = [];
     const stockNames = (store.stocks || []).map(s => s.name);
-    
+
     stockNames.forEach(name => {
-        const futures = (store.nfoMasterData || []).filter(f => 
+        const futures = (store.nfoMasterData || []).filter(f =>
             f.name === name && (f.instrumenttype === "FUTSTK" || f.instrumenttype === "FUTIDX")
         );
         if (futures.length > 0) {
@@ -348,7 +349,7 @@ function subscribeMCX(wsClient) {
     console.log(`[WebSocket] Subscribing to MCX Gold Futures...`);
     if (!store.subscribedTokens) store.subscribedTokens = new Set();
 
-    const goldContracts = (store.mcxMasterData || []).filter(s => 
+    const goldContracts = (store.mcxMasterData || []).filter(s =>
         (s.name === 'GOLD' || s.name === 'GOLDM' || s.name === 'GOLDPETAL' || s.name === 'GOLDGUINEA') &&
         s.instrumenttype === 'FUTCOM'
     );
@@ -424,7 +425,7 @@ async function startWebSocketConnection(loginData, io) {
                 const rawToken = tick.securityId ? String(tick.securityId).trim() : null;
                 if (!global.__diag14Init) {
                     global.__diag14Init = true;
-                    global.__diag14Tokens = new Set(['157','212','236','275','317','305','383','422','547','342','467','220','509','312']);
+                    global.__diag14Tokens = new Set(['157', '212', '236', '275', '317', '305', '383', '422', '547', '342', '467', '220', '509', '312']);
                 }
                 if (rawToken && global.__diag14Tokens.has(rawToken)) {
                     console.log(`[DIAG-TokenArrival] TOKEN ${rawToken} ARRIVED! symbol="${formatted.symbol}" exchange="${formatted.exchange}" ltp=${formatted.last_traded_price}`);
@@ -439,9 +440,12 @@ async function startWebSocketConnection(loginData, io) {
                 }
 
                 alertService.checkAlerts(formatted);
-                
+
                 const key = `${formatted.symbol}:${formatted.exchange}`;
                 store.latestMarketData[key] = formatted;
+                try {
+                    handleIndexTick(formatted);
+                } catch (e) { }
 
                 handleIndicatorBroadcast(formatted).catch((err) => {
                     if (ENABLE_MARKET_DEBUG_LOGS) {
@@ -450,13 +454,13 @@ async function startWebSocketConnection(loginData, io) {
                 });
                 try {
                     handleMasterWatchlistTickBroadcast(formatted);
-                } catch (e) {}
+                } catch (e) { }
 
                 const shouldBroadcastMarketUpdate = hasSocketClients(io) && shouldEmitMarketBroadcast(key);
 
                 if (shouldBroadcastMarketUpdate) {
                     const s = store.stocks.find(st => st.name === formatted.symbol && st.segment === formatted.exchange) ||
-                              store.stocks.find(st => st.name === formatted.symbol);
+                        store.stocks.find(st => st.name === formatted.symbol);
 
                     if (s) {
                         const ltp = parseFloat(formatted.last_traded_price || 0);
@@ -640,12 +644,12 @@ async function manageWebSocket(loginData, io) {
             const lastTick = store.lastTickTime || 0;
             const tickAgeMs = now - lastTick;
             const DEAD_CONNECTION_THRESHOLD_MS = 90000;
-            
+
             if (lastTick > 0 && tickAgeMs > DEAD_CONNECTION_THRESHOLD_MS) {
                 console.warn(`[MarketMonitor] ⚠️ No tick received for ${Math.round(tickAgeMs / 1000)}s. Dhan WebSocket appears DEAD. Forcing reconnect...`);
                 try {
                     if (store.wsClient.close) store.wsClient.close();
-                } catch (e) {}
+                } catch (e) { }
                 store.wsClient = null;
                 store.wsConnected = false;
                 store.wsConnectPromise = null;
@@ -702,7 +706,7 @@ setInterval(() => {
         const tickRoomSubscriberCount = getTickRoomSubscriberCount(global.socketIoInstance, sym);
 
         if (tickRoomSubscriberCount <= 0) continue;
-        
+
         const formatted = store.latestMarketData[`${sym}:${exchange}`];
         const candle = getLiveChartCandle({
             token: cleanToken,

@@ -11,6 +11,9 @@ const predictionSymbols = require('./prediction_engine/symbols');
 const CACHE_FILE = path.join(__dirname, '../data/scrip_master_cache.json');
 const CSV_URL = "https://images.dhan.co/api-data/api-scrip-master.csv";
 
+const NSE_CSV_URL = "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv";
+const NSE_CACHE_FILE = path.join(__dirname, '../data/nse_equity_cache.json');
+
 const LIVE_SYNC_CHUNK_SIZE = Number(process.env.LIVE_SYNC_CHUNK_SIZE || 40);
 const LIVE_SYNC_CHUNK_DELAY_MS = Number(process.env.LIVE_SYNC_CHUNK_DELAY_MS || 2500);
 const LIVE_SYNC_MIN_INTERVAL_MS = Number(process.env.LIVE_SYNC_MIN_INTERVAL_MS || 120000);
@@ -165,7 +168,7 @@ function downloadAndParseCSV(url) {
                     });
                 })
                 .on('end', () => {
-                    console.log(`[MasterScrip] Successfully parsed ${scrips.length} scrips from CSV.`);
+                    console.log(`[MasterScrip] Successfully parsed ${scrips.length} scrips from Dhan CSV.`);
                     resolve(scrips);
                 })
                 .on('error', (err) => {
@@ -177,29 +180,105 @@ function downloadAndParseCSV(url) {
     });
 }
 
+/**
+ * Downloads and parses NSE EQUITY_L.csv into a Map (SYMBOL -> NAME OF COMPANY)
+ */
+function downloadAndParseNseCSV() {
+    return new Promise(async (resolve) => {
+        try {
+            console.log(`[NSE Master] Downloading EQUITY_L.csv from ${NSE_CSV_URL}...`);
+            const response = await axios({
+                method: 'get',
+                url: NSE_CSV_URL,
+                responseType: 'stream',
+                headers: {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+                    'Accept-Language': 'en-US,en;q=0.5'
+                },
+                timeout: 10000
+            });
+
+            const companyMap = new Map();
+            response.data
+                .pipe(csv())
+                .on('data', (row) => {
+                    const symbol = (row['SYMBOL'] || row['Symbol'] || '').trim().toUpperCase();
+                    const companyName = (row['NAME OF COMPANY'] || row['Name of Company'] || '').trim();
+                    if (symbol && companyName) {
+                        companyMap.set(symbol, companyName);
+                    }
+                })
+                .on('end', () => {
+                    console.log(`[NSE Master] Successfully parsed ${companyMap.size} company full names from NSE.`);
+                    resolve(companyMap);
+                })
+                .on('error', (err) => {
+                    console.error("[NSE Master] CSV parse error:", err.message);
+                    resolve(new Map());
+                });
+        } catch (error) {
+            console.error("[NSE Master] CSV download error:", error.message);
+            resolve(new Map());
+        }
+    });
+}
+
+/**
+ * Loads NSE company map from local cache or downloads fresh
+ */
+async function loadNseCompanyMap() {
+    try {
+        if (fs.existsSync(NSE_CACHE_FILE)) {
+            const cached = JSON.parse(fs.readFileSync(NSE_CACHE_FILE, 'utf8'));
+            downloadAndParseNseCSV().then(map => {
+                if (map.size > 0) {
+                    fs.writeFileSync(NSE_CACHE_FILE, JSON.stringify(Object.fromEntries(map)));
+                }
+            }).catch(() => {});
+            return new Map(Object.entries(cached));
+        }
+    } catch (e) {
+        console.warn("[NSE Master] Cache load failed, downloading fresh...");
+    }
+
+    const map = await downloadAndParseNseCSV();
+    if (map.size > 0) {
+        try {
+            const dir = path.dirname(NSE_CACHE_FILE);
+            if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(NSE_CACHE_FILE, JSON.stringify(Object.fromEntries(map)));
+        } catch (e) {}
+    }
+    return map;
+}
+
 async function fetchTop200Stocks() {
     try {
         let allScrips = [];
-        try {
-            if (fs.existsSync(CACHE_FILE)) {
-                console.log("[MasterScrip] Loading from local cache for instant startup...");
-                allScrips = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
-                downloadAndParseCSV(CSV_URL).then(scrips => {
+        const [dhanScrips, nseCompanyMap] = await Promise.all([
+            (async () => {
+                if (fs.existsSync(CACHE_FILE)) {
+                    console.log("[MasterScrip] Loading Dhan scrips from local cache...");
+                    const data = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
+                    downloadAndParseCSV(CSV_URL).then(scrips => {
+                        fs.writeFileSync(CACHE_FILE, JSON.stringify(scrips));
+                        console.log("[MasterScrip] Background Dhan cache updated successfully.");
+                    }).catch(e => console.error("[MasterScrip] Background update failed:", e.message));
+                    return data;
+                } else {
+                    console.log("Fetching Master Scrip list from Dhan CSV (first time)...");
+                    const scrips = await downloadAndParseCSV(CSV_URL);
+                    const dir = path.dirname(CACHE_FILE);
+                    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
                     fs.writeFileSync(CACHE_FILE, JSON.stringify(scrips));
-                    console.log("[MasterScrip] Background cache updated successfully.");
-                }).catch(e => console.error("[MasterScrip] Background update failed:", e.message));
-            } else {
-                console.log("Fetching Master Scrip list from CSV (first time)...");
-                allScrips = await downloadAndParseCSV(CSV_URL);
-                const dir = path.dirname(CACHE_FILE);
-                if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-                fs.writeFileSync(CACHE_FILE, JSON.stringify(allScrips));
-            }
-        } catch (err) {
-            console.error("[MasterScrip] Cache/Fetch Error:", err.message);
-            console.log("Falling back to direct CSV fetch...");
-            allScrips = await downloadAndParseCSV(CSV_URL);
-        }
+                    return scrips;
+                }
+            })(),
+            loadNseCompanyMap()
+        ]);
+
+        allScrips = dhanScrips;
 
         const nseEquity = allScrips.filter(s => s.exch_seg === "NSE" && s.segment === "E" && s.instrumenttype === "EQUITY" && !s.name.includes("NCD"));
         const bseEquity = allScrips.filter(s => s.exch_seg === "BSE" && s.segment === "E" && s.instrumenttype === "EQUITY" && !s.name.includes("NCD"));
@@ -215,9 +294,15 @@ async function fetchTop200Stocks() {
 
         const INDICES = [
             { name: "NIFTY", token: "13", segment: "NSE", searchNames: ["Nifty 50", "NIFTY 50", "Nifty50"] },
+            { name: "NIFTY IT", token: "29", segment: "NSE", searchNames: ["Nifty IT", "NIFTY IT", "NIFTYIT"] },
             { name: "BANKNIFTY", token: "25", segment: "NSE", searchNames: ["Nifty Bank", "NIFTY BANK", "BANKNIFTY"] },
-            { name: "FINNIFTY", token: "27", segment: "NSE", searchNames: ["Nifty Fin Services", "NIFTY FINANCIAL SERVICES", "FINNIFTY"] },
-            { name: "MIDCPNIFTY", token: "28", segment: "NSE", searchNames: ["Nifty Mid Select", "NIFTY MID SELECT", "MIDCPNIFTY"] }
+            { name: "NIFTY FMCG", token: "28", segment: "NSE", searchNames: ["Nifty FMCG", "NIFTY FMCG"] },
+            { name: "NIFTY PHARMA", token: "32", segment: "NSE", searchNames: ["Nifty Pharma", "NIFTY PHARMA"] },
+            { name: "NIFTY PSU BANK", token: "33", segment: "NSE", searchNames: ["Nifty PSU Bank", "NIFTY PSU BANK"] },
+            { name: "NIFTY AUTO", token: "14", segment: "NSE", searchNames: ["Nifty Auto", "NIFTY AUTO"] },
+            { name: "NIFTY METAL", token: "31", segment: "NSE", searchNames: ["Nifty Metal", "NIFTY METAL"] },
+            { name: "NIFTY COMMODITIES", token: "39", segment: "NSE", searchNames: ["Nifty Commodities", "NIFTY COMMODITIES"] },
+            { name: "FINNIFTY", token: "27", segment: "NSE", searchNames: ["Nifty Fin Services", "NIFTY FINANCIAL SERVICES", "FINNIFTY", "Finnifty"] }
         ];
 
         INDICES.forEach(idx => {
@@ -309,13 +394,15 @@ async function fetchTop200Stocks() {
             const expiries = [...new Set(symFuts.map(f => f.expiry))].sort((a, b) => new Date(a) - new Date(b)).slice(0, 3);
 
             if (!INDICES.some(i => i.name === cleanUserSym)) {
-                const sym = nseS.symbol.replace("-EQ", "");
+                const sym = nseS.symbol.replace("-EQ", "").trim().toUpperCase();
+                const matchedFullName = nseCompanyMap.get(sym) || nseS.name;
+
                 uniqueStocksMap.set(nseS.token, {
                     name: sym,
                     userCode: userSym,
                     token: nseS.token,
                     actualSymbol: nseS.symbol,
-                    fullName: nseS.name,
+                    fullName: matchedFullName,
                     segment: 'NSE',
                     expiry: expiries[0] || null,
                     expiries: expiries
@@ -353,7 +440,7 @@ async function fetchTop200Stocks() {
             DIAG_STOCKS_14.forEach(sym => {
                 const entry = (store.stocks || []).find(s => s.name === sym);
                 if (entry) {
-                    console.log(`[DIAG-Stocks] ${sym} IN store.stocks | token=${entry.token} segment=${entry.segment}`);
+                    console.log(`[DIAG-Stocks] ${sym} IN store.stocks | token=${entry.token} segment=${entry.segment} | fullName=${entry.fullName}`);
                 } else {
                     console.warn(`[DIAG-Stocks] ${sym} MISSING from store.stocks`);
                 }
@@ -361,12 +448,11 @@ async function fetchTop200Stocks() {
         }, 3000);
         store.futures = currentFutures;
 
-        Stock.bulkCreate(finalStocks, { ignoreDuplicates: true }).catch(e => console.error("DB Sync Error (Stocks):", e.message));
-
-        // DB insertion into futures table
-        // Future.destroy({ where: {}, truncate: true })
-        //     .then(() => Future.bulkCreate(currentFutures, { ignoreDuplicates: true }))
-        //     .catch(e => console.error("DB Sync Error (Futures):", e.message));
+        Stock.bulkCreate(finalStocks, { 
+            updateOnDuplicate: ['fullName', 'name', 'userCode', 'actualSymbol', 'segment', 'updatedAt'] 
+        }).then(() => {
+            console.log(`[MasterScrip] Successfully synced and updated ${finalStocks.length} stocks with full company names in DB.`);
+        }).catch(e => console.error("DB Sync Error (Stocks):", e.message));
 
     } catch (err) {
         console.error("fetchTop200Stocks Error:", err.message);

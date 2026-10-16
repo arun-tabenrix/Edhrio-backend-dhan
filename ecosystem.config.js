@@ -44,6 +44,22 @@ module.exports = {
         NODE_ENV: "development",
         TZ: "Asia/Kolkata"
       }
+    },
+    {
+      name: "klypto-landing-api",
+      script: "./landing-backend/index.js",
+      autorestart: true,
+      watch: false,
+      env: {
+        NODE_ENV: "development",
+        PORT: 4001,
+        TZ: "Asia/Kolkata"
+      },
+      env_production: {
+        NODE_ENV: "production",
+        PORT: 4001,
+        TZ: "Asia/Kolkata"
+      }
     }
   ]
 };
