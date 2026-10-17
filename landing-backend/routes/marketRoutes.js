@@ -4,6 +4,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db');
 const http = require('http');
+const { NEWS_LIMIT } = require('../config/constants');
 
 const TRADING_BACKEND_URL = process.env.TRADING_BACKEND_URL || 'http://localhost:4000';
 
@@ -59,7 +60,7 @@ router.get('/news', async (req, res) => {
 
         const existingData = result.rows[0]?.payload;
         const hasValidNews = Array.isArray(existingData) && existingData.length > 0;
-        const limit = parseInt(req.query.limit, 10) || 10;
+        const limit = parseInt(req.query.limit, 10) || NEWS_LIMIT;
 
         // If database already contains valid news articles, return them directly
         if (hasValidNews) {
@@ -156,7 +157,19 @@ router.get('/company-info/:securityId', async (req, res) => {
         const internalRes = await fetchInternalJson(`/api/public/company-info/${securityId}`);
         if (internalRes && internalRes.success && internalRes.data) {
             await saveCacheToDb(key, internalRes.data);
-            return res.json(internalRes);
+            const dataObj = internalRes.data;
+            if (dataObj.symbol && `company_info_${dataObj.symbol}` !== key) {
+                await saveCacheToDb(`company_info_${dataObj.symbol}`, dataObj);
+            }
+            if (dataObj.securityId && `company_info_${dataObj.securityId}` !== key) {
+                await saveCacheToDb(`company_info_${dataObj.securityId}`, dataObj);
+            }
+            return res.json({
+                success: true,
+                securityId,
+                updatedAt: new Date().toISOString(),
+                data: internalRes.data
+            });
         }
 
         res.status(404).json({ success: false, message: 'Company info not found' });

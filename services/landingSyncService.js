@@ -1,8 +1,12 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 const axios = require('axios');
 const cron = require('node-cron');
+const store = require('./marketStore');
 const { isNSEOpen } = require('./webSocketService');
+const { NEWS_LIMIT } = require('../constants/marketConfig');
 
 const DHAN_API_BASE = 'https://api.dhan.co/v2';
 
@@ -68,7 +72,7 @@ async function syncNewsHeadlines() {
         const body = {
             dhanClientId: process.env.DHAN_CLIENT_ID,
             categories: ['ALL'],
-            limit: 10,
+            limit: NEWS_LIMIT,
             stockList: []
         };
 
@@ -89,8 +93,8 @@ async function syncNewsHeadlines() {
         }
 
         if (rawArticles.length > 0) {
-            // Strictly cap at 10 articles and normalize with convenient top-level accessors
-            const articles = rawArticles.slice(0, 10).map(item => {
+            // Strictly cap at NEWS_LIMIT articles and normalize with convenient top-level accessors
+            const articles = rawArticles.slice(0, NEWS_LIMIT).map(item => {
                 const title = item.title || item.newsObject?.title || '';
                 const text = item.text || item.newsObject?.text || '';
                 const sentiment = item.sentiment || item.newsObject?.overallSentiment || 'neutral';
@@ -189,17 +193,104 @@ async function syncMarketMovers(force = false) {
     }
 }
 
+let tokenLookupMap = null;
+let symbolLookupMap = null;
+
+function initStockLookup() {
+    if (tokenLookupMap && symbolLookupMap) return;
+
+    tokenLookupMap = new Map();
+    symbolLookupMap = new Map();
+
+    try {
+        const scripFile = path.join(__dirname, '../data/scrip_master_cache.json');
+        const nseCacheFile = path.join(__dirname, '../data/nse_equity_cache.json');
+
+        let nseMap = {};
+        if (fs.existsSync(nseCacheFile)) {
+            nseMap = JSON.parse(fs.readFileSync(nseCacheFile, 'utf8'));
+        }
+
+        if (fs.existsSync(scripFile)) {
+            const scrips = JSON.parse(fs.readFileSync(scripFile, 'utf8'));
+            for (let i = 0; i < scrips.length; i++) {
+                const s = scrips[i];
+                if (s.exch_seg === 'NSE' && s.segment === 'E' && s.instrumenttype === 'EQUITY') {
+                    const cleanSym = (s.symbol || '').replace('-EQ', '').trim().toUpperCase();
+                    const fullName = nseMap[cleanSym] || s.name || cleanSym;
+                    const meta = {
+                        token: String(s.token),
+                        symbol: cleanSym,
+                        fullName: fullName,
+                        exchange: 'NSE',
+                        segment: 'E'
+                    };
+                    tokenLookupMap.set(String(s.token), meta);
+                    if (!symbolLookupMap.has(cleanSym)) {
+                        symbolLookupMap.set(cleanSym, meta);
+                    }
+                }
+            }
+        }
+    } catch (err) {
+        console.warn('[LandingSync] Failed to initialize stock lookup maps:', err.message);
+    }
+}
+
+function resolveStockMetadata(identifier) {
+    if (!identifier) return null;
+    initStockLookup();
+
+    const str = String(identifier).trim();
+    const isNumeric = /^\d+$/.test(str);
+
+    if (isNumeric && tokenLookupMap?.has(str)) {
+        return tokenLookupMap.get(str);
+    }
+
+    const cleanSym = str.toUpperCase().replace('-EQ', '');
+    if (symbolLookupMap?.has(cleanSym)) {
+        return symbolLookupMap.get(cleanSym);
+    }
+
+    if (isNumeric && store.tokenToName?.[str]) {
+        const sym = store.tokenToName[str];
+        return {
+            token: str,
+            symbol: sym,
+            fullName: sym
+        };
+    }
+    if (!isNumeric && store.symbolToTokenMaster?.[cleanSym]) {
+        const tok = String(store.symbolToTokenMaster[cleanSym]);
+        return {
+            token: tok,
+            symbol: cleanSym,
+            fullName: cleanSym
+        };
+    }
+
+    return {
+        token: str,
+        symbol: cleanSym,
+        fullName: cleanSym
+    };
+}
+
 /**
- * 3. Fetch Company Info (On-demand with 24-hour cache)
+ * 3. Fetch Company Info (On-demand with 24-hour cache and resilient fallback)
+ * Works dynamically with both token (e.g. '11703') and symbol (e.g. 'ALKEM').
  */
 async function getOrFetchCompanyInfo(securityId) {
     if (!securityId) return null;
 
-    const cacheKey = `company_info_${securityId}`;
+    const stockMeta = resolveStockMetadata(securityId);
+    const tokenKey = `company_info_${stockMeta.token}`;
+    const symbolKey = `company_info_${stockMeta.symbol}`;
 
     try {
-        // Check in-memory cache first
-        const cached = getCache(cacheKey);
+        // 1. Check in-memory RAM cache first
+        const cached = getCache(tokenKey) || getCache(symbolKey);
         if (cached) {
             const ageMs = Date.now() - new Date(cached.updatedAt).getTime();
             const twentyFourHours = 24 * 60 * 60 * 1000;
@@ -208,33 +299,99 @@ async function getOrFetchCompanyInfo(securityId) {
             }
         }
 
-        // If not cached or older than 24h, fetch from Dhan
+        // 2. Attempt live Dhan HQ fetch if token exists
         const accessToken = process.env.DHAN_ACCESS_TOKEN;
-        if (!accessToken) {
-            return cached ? cached.payload : null;
+        if (accessToken) {
+            try {
+                const body = {
+                    securityId: String(stockMeta.token),
+                    exchangeSegment: 'NSE_EQ',
+                    instrument: 'EQUITY',
+                    metrics: ['CO', 'RATIOS', 'SHP']
+                };
+
+                const response = await axios.post(`${DHAN_API_BASE}/data/companyinfo`, body, {
+                    headers: getDhanHeaders(),
+                    timeout: 8000
+                });
+
+                if (response.data && response.data.data) {
+                    const dhanPayload = {
+                        ...response.data,
+                        securityId: String(stockMeta.token),
+                        symbol: stockMeta.symbol,
+                        companyName: stockMeta.fullName,
+                        source: 'dhan_hq'
+                    };
+                    setCache(tokenKey, dhanPayload);
+                    setCache(symbolKey, dhanPayload);
+                    return dhanPayload;
+                }
+            } catch (dhanErr) {
+                console.warn(`[LandingSync] Dhan companyinfo live fetch failed for ${stockMeta.symbol} (${stockMeta.token}):`, dhanErr.response?.data?.errorMessage || dhanErr.message);
+            }
         }
 
-        const body = {
-            securityId: String(securityId),
-            exchangeSegment: 'NSE_EQ',
-            instrument: 'EQUITY',
-            metrics: ['CO', 'RATIOS', 'SHP']
+        // 3. Stale cache fallback if already present
+        if (cached) {
+            return cached.payload;
+        }
+
+        // 4. Structured market master fallback so API never returns 404 for valid equities
+        const liveData = store.latestMarketData?.[`${stockMeta.symbol}:NSE`] || store.latestMarketData?.[stockMeta.symbol];
+        const fallbackPayload = {
+            data: {
+                CO: {
+                    companyName: stockMeta.fullName,
+                    symbol: stockMeta.symbol,
+                    SECTOR: "Equities",
+                    INDUSTRY: "NSE Equity",
+                    BOOK_VALUE: null,
+                    MARKET_CAP: null,
+                    DIVIDEND_YIELD: null,
+                    FIFTY_TWO_WEEK_LOW: liveData?.fiftytwo_week_low ? Number(liveData.fiftytwo_week_low) : null,
+                    FIFTY_TWO_WEEK_HIGH: liveData?.fiftytwo_week_high ? Number(liveData.fiftytwo_week_high) : null,
+                    LAST_TRADED_PRICE: liveData?.last_traded_price ? Number(liveData.last_traded_price) : null,
+                    CLOSE_PRICE: liveData?.close_price ? Number(liveData.close_price) : null,
+                    CHANGE: liveData?.change ? Number(liveData.change) : null,
+                    PERCENT_CHANGE: liveData?.percent_change ? Number(liveData.percent_change) : null
+                },
+                SHP: {
+                    DII_HOLDING: null,
+                    FII_HOLDING: null,
+                    PUBLIC_HOLDING: null,
+                    PROMOTER_HOLDING: null,
+                    REPORTING_PERIOD: null,
+                    CHANGE_IN_DII_HOLDING: null,
+                    CHANGE_IN_FII_HOLDING: null
+                },
+                RATIOS: {
+                    ROE: null,
+                    ROCE: null,
+                    PB_RATIO: null,
+                    PE_RATIO: null,
+                    INDUSTRY_EPS: null,
+                    DEBT_TO_EQUITY: null,
+                    PE_TO_SECTOR_PE: null,
+                    INDUSTRY_PB_RATIO: null,
+                    INDUSTRY_CURRENT_RATIO: null,
+                    INDUSTRY_DEBT_TO_EQUITY: null,
+                    INDUSTRY_DIVIDEND_YIELD: null,
+                    INDUSTRY_OPERATING_MARGIN: null
+                }
+            },
+            securityId: String(stockMeta.token),
+            symbol: stockMeta.symbol,
+            companyName: stockMeta.fullName,
+            source: "market_master"
         };
 
-        const response = await axios.post(`${DHAN_API_BASE}/data/companyinfo`, body, {
-            headers: getDhanHeaders(),
-            timeout: 12000
-        });
-
-        if (response.data) {
-            setCache(cacheKey, response.data);
-            return response.data;
-        }
-
-        return cached ? cached.payload : null;
+        setCache(tokenKey, fallbackPayload);
+        setCache(symbolKey, fallbackPayload);
+        return fallbackPayload;
     } catch (err) {
-        console.error(`[LandingSync] Company info error for securityId ${securityId}:`, err.response?.data || err.message);
-        const fallback = getCache(cacheKey);
+        console.error(`[LandingSync] Company info error for securityId ${securityId}:`, err.message);
+        const fallback = getCache(tokenKey) || getCache(symbolKey);
         return fallback ? fallback.payload : null;
     }
 }
@@ -268,10 +425,9 @@ function startLandingSchedulers() {
 
     // Run initial sync 15 seconds after server bootstrap (non-blocking)
     setTimeout(() => {
-        console.log('[LandingSync] Running initial bootstrap sync for news, movers, and benchmark company info...');
+        console.log('[LandingSync] Running initial bootstrap sync for news and movers...');
         syncNewsHeadlines();
         syncMarketMovers(true); // Force sync once on boot so off-hours visitors see closing movers
-        getOrFetchCompanyInfo('1333'); // Pre-seed benchmark HDFC Bank
     }, 15000);
 }
 

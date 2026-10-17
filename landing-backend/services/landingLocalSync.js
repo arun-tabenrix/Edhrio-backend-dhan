@@ -81,10 +81,17 @@ async function syncLocalMovers() {
     }
 }
 
-async function syncLocalCompanyInfo(securityId = '1333') {
+async function syncLocalCompanyInfo(securityId) {
+    if (!securityId) return;
     const res = await fetchInternalJson(`/api/public/company-info/${securityId}`);
     if (res && res.success && res.data) {
         await saveToLocalDb(`company_info_${securityId}`, res.data);
+        if (res.data.symbol && res.data.symbol !== securityId) {
+            await saveToLocalDb(`company_info_${res.data.symbol}`, res.data);
+        }
+        if (res.data.securityId && res.data.securityId !== securityId) {
+            await saveToLocalDb(`company_info_${res.data.securityId}`, res.data);
+        }
         console.log(`[LocalSync] Synced company info (${securityId}) into local database (landing_page).`);
     }
 }
@@ -93,7 +100,21 @@ async function syncAllLocalData() {
     console.log('[LocalSync] Triggering full local database sync from Trading Engine...');
     await syncLocalNews();
     await syncLocalMovers();
-    await syncLocalCompanyInfo('1333');
+
+    // Dynamically warm up company info for active market movers (zero static hardcoding)
+    try {
+        const moversRes = await fetchInternalJson('/api/public/movers');
+        const activeMovers = [
+            ...(moversRes?.data?.gainers || []).slice(0, 3),
+            ...(moversRes?.data?.losers || []).slice(0, 3)
+        ];
+        for (const stock of activeMovers) {
+            const id = stock.token || stock.symbol;
+            if (id) await syncLocalCompanyInfo(id);
+        }
+    } catch (e) {
+        // Non-blocking warm-up
+    }
 }
 
 function startLocalLandingSchedulers() {

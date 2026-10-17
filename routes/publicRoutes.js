@@ -3,6 +3,7 @@
 const express = require('express');
 const router = express.Router();
 const { getCache, getOrFetchCompanyInfo, syncNewsHeadlines } = require('../services/landingSyncService');
+const { NEWS_LIMIT } = require('../constants/marketConfig');
 
 /**
  * GET /api/public/news
@@ -15,7 +16,7 @@ router.get('/news', async (req, res) => {
             await syncNewsHeadlines();
             cached = getCache('news_headlines');
         }
-        const limit = parseInt(req.query.limit, 10) || 10;
+        const limit = parseInt(req.query.limit, 10) || NEWS_LIMIT;
         const allArticles = Array.isArray(cached?.payload) ? cached.payload : [];
         res.json({
             success: true,
