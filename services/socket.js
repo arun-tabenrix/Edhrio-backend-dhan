@@ -3123,10 +3123,13 @@ function emitLivePayloads(cleanSymbol, token, exchange, rawTick, interval = LIVE
         io.emit(EVENTS.STOCK_UPDATE, stockUpdate);
     }
 
+    const { findIndexConfig, isIndexSymbol } = require("../constants/stockSymbols");
+    const isIdx = exchange === "IDX_I" || isIndexSymbol(cleanSymbol);
+
     const liveTickPayload = {
         token: String(token),
         symbol: cleanSymbol,
-        symbolWithEq: exchange === "NSE" ? `${cleanSymbol}-EQ` : cleanSymbol,
+        symbolWithEq: isIdx ? cleanSymbol : (exchange === "NSE" ? `${cleanSymbol}-EQ` : cleanSymbol),
         exchange,
         receivedAt: new Date().toISOString(),
         data: {
@@ -3139,7 +3142,7 @@ function emitLivePayloads(cleanSymbol, token, exchange, rawTick, interval = LIVE
             close: closePrice,
             interval: candle.interval || chartInterval,
             last_traded_price: Number.isFinite(fallbackPrice) ? fallbackPrice : closePrice,
-            volume: tickVolume
+            volume: isIdx ? 0 : tickVolume
         },
         raw: payloadRaw
     };
@@ -3174,7 +3177,7 @@ function emitLivePayloads(cleanSymbol, token, exchange, rawTick, interval = LIVE
     };
 
     const strategyPayload = {
-        symbol: exchange === "NSE" ? `${cleanSymbol}-EQ` : cleanSymbol,
+        symbol: isIdx ? cleanSymbol : (exchange === "NSE" ? `${cleanSymbol}-EQ` : cleanSymbol),
         raw: payloadRaw,
         overview
     };
@@ -3239,6 +3242,8 @@ function shouldSkipActiveRestPoll(cleanSymbol, entry, now = Date.now()) {
 async function pollActiveSymbol(cleanSymbol) {
     const entry = liveSymbolPollers.get(cleanSymbol);
     if (!entry || entry.inFlight) return;
+    const { isIndexSymbol: checkIsIndex } = require("../constants/stockSymbols");
+    if (entry.exchange === "IDX_I" || checkIsIndex(cleanSymbol)) return;
     if (!isDhanLiveTickAllowed(Date.now(), entry.exchange)) return;
     const now = Date.now();
     if (shouldSkipActiveRestPoll(cleanSymbol, entry, now)) return;
@@ -3445,6 +3450,13 @@ const connectSocket = (server) => {
         socket.emit("marketSnapshot", Object.values(require('./marketStore').latestMarketData));
         socket.emit(EVENTS.STOCKS_LIST, getFormattedStocks());
         try {
+            const { getAllIndices } = require('./indicesSocketService');
+            socket.emit(EVENTS.INDICES_LIST, getAllIndices());
+            socket.emit('indices_snapshot', getAllIndices());
+        } catch (e) {
+            console.warn('[Socket] Could not emit indices snapshot on connection:', e.message);
+        }
+        try {
             const {
                 readReplayablePredictionStatus,
                 readReplayablePredictionResults
@@ -3499,6 +3511,34 @@ const connectSocket = (server) => {
             socket.emit(EVENTS.STOCKS_LIST, getFormattedStocks());
         });
 
+        socket.on(EVENTS.GET_ALL_INDICES, () => {
+            try {
+                const { getAllIndices } = require('./indicesSocketService');
+                socket.emit(EVENTS.INDICES_LIST, getAllIndices());
+            } catch (e) {
+                console.warn('[Socket] Could not emit indices on GET_ALL_INDICES:', e.message);
+            }
+        });
+
+        socket.on('getAllIndices', () => {
+            try {
+                const { getAllIndices } = require('./indicesSocketService');
+                socket.emit(EVENTS.INDICES_LIST, getAllIndices());
+            } catch (e) {
+                console.warn('[Socket] Could not emit indices on getAllIndices:', e.message);
+            }
+        });
+
+        socket.on('get_indices', () => {
+            try {
+                const { getAllIndices } = require('./indicesSocketService');
+                socket.emit(EVENTS.INDICES_LIST, getAllIndices());
+                socket.emit('indices_snapshot', getAllIndices());
+            } catch (e) {
+                console.warn('[Socket] Could not emit indices on get_indices:', e.message);
+            }
+        });
+
         socket.on(EVENTS.GET_LIVE_TICK, async (payload) => {
             try {
                 const requestPayload = normalizeSocketRequestPayload(payload);
@@ -3515,6 +3555,124 @@ const connectSocket = (server) => {
                     if (room.startsWith("tick_")) {
                         socket.leave(room);
                     }
+                }
+
+                // Check if requested symbol is an INDEX
+                const { findIndexConfig: findIndexCfg } = require("../constants/stockSymbols");
+                const indexMatch = findIndexCfg(cleanSymbol);
+                if (indexMatch) {
+                    const roomName = `tick_${indexMatch.name}`;
+                    socket.join(roomName);
+
+                    const { getAllIndices } = require('./indicesSocketService');
+                    const allIndices = getAllIndices();
+                    const indexState = allIndices.find(i => i.token === indexMatch.token || i.name === indexMatch.name) || {};
+
+                    const now = new Date();
+                    const ltpNum = parseFloat(indexState.ltp || 0);
+                    const openNum = parseFloat(indexState.open || ltpNum);
+                    const highNum = parseFloat(indexState.high || ltpNum);
+                    const lowNum = parseFloat(indexState.low || ltpNum);
+                    const closeNum = parseFloat(indexState.close || ltpNum);
+                    const changeStr = indexState.change || (ltpNum > 0 && closeNum > 0 ? ((ltpNum - closeNum) > 0 ? "+" : "") + (ltpNum - closeNum).toFixed(2) : "0.00");
+                    const diff = ltpNum - closeNum;
+                    const pChangeStr = indexState.percentChange || (closeNum > 0 ? ((diff / closeNum) * 100).toFixed(2) + "%" : "0.00%");
+
+                    const tickTimeIso = indexState.updatedAt || now.toISOString();
+                    const tickTimeMs = new Date(tickTimeIso).getTime();
+                    const readableTickTime = new Date(tickTimeMs).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+
+                    const liveTickPayload = {
+                        token: indexMatch.token,
+                        dhanToken: indexMatch.dhanToken,
+                        symbol: indexMatch.name,
+                        symbolWithEq: indexMatch.name,
+                        exchange: "IDX_I",
+                        receivedAt: now.toISOString(),
+                        data: {
+                            time: Math.floor(tickTimeMs / 1000),
+                            tickTime: tickTimeIso,
+                            readableTickTime: readableTickTime,
+                            open: openNum,
+                            high: highNum,
+                            low: lowNum,
+                            close: closeNum,
+                            interval: liveChartInterval || "FIVE_MINUTE",
+                            last_traded_price: ltpNum,
+                            volume: 0,
+                            change: changeStr,
+                            percent_change: pChangeStr,
+                            percentChange: pChangeStr
+                        },
+                        raw: {
+                            datetime: tickTimeIso,
+                            open: openNum,
+                            high: highNum,
+                            low: lowNum,
+                            close: closeNum,
+                            last_traded_price: ltpNum,
+                            change: changeStr,
+                            percent_change: pChangeStr
+                        }
+                    };
+
+                    const fullOverview = {
+                        symbolToken: indexMatch.token,
+                        token: indexMatch.token,
+                        dhanToken: indexMatch.dhanToken,
+                        tradingSymbol: indexMatch.name,
+                        symbol: indexMatch.name,
+                        exchange: "IDX_I",
+                        ltp: ltpNum,
+                        last_traded_price: ltpNum,
+                        close: closeNum,
+                        close_price: closeNum.toFixed(2),
+                        open: openNum,
+                        open_price_day: openNum.toFixed(2),
+                        high: highNum,
+                        high_price_day: highNum.toFixed(2),
+                        low: lowNum,
+                        low_price_day: lowNum.toFixed(2),
+                        volume: 0,
+                        tradeVolume: 0,
+                        change: changeStr,
+                        net_change: parseFloat(changeStr || 0),
+                        percent_change: pChangeStr,
+                        percentChange: pChangeStr,
+                        depth: { buy: [], sell: [] },
+                        best_five_buy: [],
+                        best_five_sell: [],
+                        interval: liveChartInterval || "FIVE_MINUTE",
+                        datetime: tickTimeIso,
+                        exchange_feed_time: tickTimeIso,
+                        exchange_trade_time: tickTimeIso,
+                        exchange_timestamp: tickTimeIso,
+                        last_update_time: tickTimeIso,
+                        readable_timestamp: readableTickTime,
+                        status: "live",
+                        lower_circuit: 0,
+                        upper_circuit: 0,
+                        fiftytwo_week_low: 0,
+                        fiftytwo_week_high: 0,
+                        total_buy_quantity: 0,
+                        total_sell_quantity: 0,
+                        last_trade_quantity: 0,
+                        open_interest: 0,
+                        day_high: highNum,
+                        day_low: lowNum,
+                        day_open: openNum,
+                        day_close: closeNum
+                    };
+
+                    socket.emit(EVENTS.LIVE_TICK, liveTickPayload);
+                    socket.emit("liveticks", liveTickPayload);
+                    socket.emit(EVENTS.STRATEGY_LIVE_TICK, {
+                        symbol: indexMatch.name,
+                        raw: liveTickPayload.raw,
+                        overview: fullOverview
+                    });
+                    console.log(`[Socket] Emitted uniform instant index tick for ${indexMatch.name} (LTP: ${ltpNum})`);
+                    return;
                 }
 
                 const exchangeTokenKey = requestedExchange && requestedExchange !== "NSE"
@@ -3644,8 +3802,39 @@ const connectSocket = (server) => {
                     rawTick = await waitForBestFiveDepth(cleanSymbol, actualExchange, rawTick);
                 }
 
-                // If not in cache and DhanHQ fetch is empty/failed, use database historical candle as fallback
+                // Check if symbol is an Index from in-memory state
                 if ((!rawTick || parseFloat(rawTick.last_traded_price || 0) === 0) && cleanSymbol) {
+                    try {
+                        const { getAllIndices } = require('./indicesSocketService');
+                        const indexMatch = getAllIndices().find(i => 
+                            i.name === cleanSymbol || 
+                            i.symbol.toUpperCase() === cleanSymbol ||
+                            i.name.replace(/\s+/g, '') === cleanSymbol.replace(/\s+/g, '')
+                        );
+                        if (indexMatch && indexMatch.ltp) {
+                            rawTick = {
+                                last_traded_price: indexMatch.ltp,
+                                open: indexMatch.open || indexMatch.ltp,
+                                high: indexMatch.high || indexMatch.ltp,
+                                low: indexMatch.low || indexMatch.ltp,
+                                close: indexMatch.close || indexMatch.ltp,
+                                volume: 0,
+                                percent_change: parseFloat(indexMatch.percentChange || 0),
+                                change: indexMatch.change,
+                                exchange_timestamp: indexMatch.updatedAt || new Date().toISOString(),
+                                exchange: 'IDX_I',
+                                best_five_buy: [],
+                                best_five_sell: [],
+                                token: indexMatch.token,
+                                symbol: indexMatch.name
+                            };
+                        }
+                    } catch (idxErr) {}
+                }
+
+                // If not in cache and not an index, use database historical candle as fallback
+                const isIndexSym = cleanSymbol.includes("NIFTY") || cleanSymbol.includes("SENSEX") || cleanSymbol.includes("BANKEX") || cleanSymbol.includes("FINNIFTY");
+                if ((!rawTick || parseFloat(rawTick.last_traded_price || 0) === 0) && cleanSymbol && !isIndexSym) {
                     try {
                         const { Candle } = require('../models');
                         const lastCandle = await Candle.findOne({
@@ -3814,7 +4003,7 @@ const connectSocket = (server) => {
                     socket.emit(EVENTS.LIVE_TICK, {
                         token: token,
                         symbol: symbol,
-                        symbolWithEq: symbol.endsWith("-EQ") ? symbol : `${symbol}-EQ`,
+                        symbolWithEq: (liveTickExchange === "IDX_I" || checkIsIndex(symbol)) ? cleanSymbol : (symbol.endsWith("-EQ") ? symbol : `${symbol}-EQ`),
                         exchange: liveTickExchange,
                         receivedAt: new Date().toISOString(),
                         data: {

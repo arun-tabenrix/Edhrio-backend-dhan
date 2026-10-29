@@ -37,8 +37,11 @@ function startSchedulers() {
 
             const symbol = String(c.symbol || "").toUpperCase();
             const isIndex = symbol.includes("NIFTY") || symbol.includes("SENSEX") || symbol.includes("BANKEX") || symbol.includes("FINNIFTY");
-            const isCashEquity = ["NSE", "BSE"].includes(c.exchange) && !isIndex;
+            
+            // STRICT ISOLATION: Indices must ONLY be inserted into 'indices' table via the 4:00 PM post-market job. NEVER in 'candles'.
+            if (isIndex) return false;
 
+            const isCashEquity = ["NSE", "BSE"].includes(c.exchange);
             return !isCashEquity || Number(c.volume) > 1;
         });
 

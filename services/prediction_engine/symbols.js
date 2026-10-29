@@ -81,7 +81,7 @@ module.exports = {
   "HUDCO": "20825",
   "ICICIBANK": "4963",
   "ICICIGI": "21770",
-  "ICICIPRULI": "18652",
+  "ICICILIFE": "18652",
   "IDEA": "14366",
   "IDFCFIRSTB": "11184",
   "360ONE": "13061",

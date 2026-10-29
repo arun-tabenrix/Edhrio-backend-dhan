@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const csv = require('csv-parser');
 const predictionSymbols = require('./prediction_engine/symbols');
+const { USER_SYMBOLS: userSymbols, MANUAL_MAP: manualMap, INDICES } = require('../constants/stockSymbols');
 
 const CACHE_FILE = path.join(__dirname, '../data/scrip_master_cache.json');
 const CSV_URL = "https://images.dhan.co/api-data/api-scrip-master.csv";
@@ -94,54 +95,6 @@ function applyQuoteResponse(response) {
 
     return fetched.length;
 }
-
-const userSymbols = ["ABB", "ABBPOW", "ADAENT", "ADAGRE", "ADAPOR", "ADATRA", "ADICAP", "ALKLAB", "AMBCE", "AMBEN", "ANGBRO", "APLAPO", "APOHOS",
-    "ASHLEY", "ASIPAI", "ASTPOL", "AURPHA", "AUSMA", "AVESUP", "AXIBAN", "BAAUTO", "BAFINS", "BAJFI", "BAJHOL", "BANBAN", "BANBAR", "BANIND", "BHAAIR",
-    "BHADYN", "BHAELE", "BHAFOR", "BHAINF", "BHAPET", "BHEL", "BIOCON", "BLUSTA", "BOSLIM", "BRIIND", "BSE", "CADHEA", "CANBAN", "CDSL", "CHOINV",
-    "CIPLA", "COALIN", "COLPAL", "COMAGE", "CONCOR", "CROGR", "CROGRE", "CUMIND", "DABUR", "DELLIM", "DIVLAB", "DIXTEC", "DLFLIM", "DRREDD", "EICMOT",
-    "EXIIND", "FEDBAN", "FORHEA", "FSNECO", "GAIL", "GLEPHA", "GMRINF", "GODCON", "GODPRO", "GRASIM", "HAVIND", "HCLTEC", "HDFAMC", "HDFBAN", "HDFSTA",
-    "HERHON", "HINAER", "HINDAL", "HINLEV", "HINPET", "HINZIN", "HUDCO", "ICIBAN", "ICILOM", "ICIPRU", "IDECEL", "IDFBAN", "IIFWEA", "INDBA", "INDEN",
-    "INDHO", "INDHOT", "INDIBA", "INDOIL", "INDR", "INDREN", "INFEDG", "INFTEC", "INOWIN", "INTAVI", "ITC", "JINSP", "JIOFIN", "JSWENE", "JSWSTE",
-    "JUBFOO", "KALJEW", "KAYTEC", "KEIIND", "KFITEC", "KOTAKBANK", "KPITE", "LARTOU", "LAULAB", "LIC", "LICHF", "LTFINA", "LTINFO", "LUPIN", "MACDEV",
-    "M&M", "MANAFI", "MAPHA", "MARLIM", "MARUTI", "MAXFIN", "MAXHEA", "MAZDOC", "MCX", "UNOMINDA", "MOTHERSON", "MPHLIM", "MUTFIN", "NATIONALUM", "NMDC",
-    "NBCC", "NESIND", "NHPC", "NIITEC", "NTPC", "NUVWEA", "OBEREA", "ODICEM", "OILIND", "ONE97", "ONGC", "ORAFIN", "PAGIND", "PBFINT", "PERSYS", "PETLNG",
-    "PGELEC", "PHOMIL", "PIDIND", "PIIND", "PIRPHA", "PNBHOU", "POLI", "POWFIN", "POWGRI", "PREENR", "PREEST", "PUNBAN", "RAIVIK", "RBLBAN", "RELIND",
-    "RUCSOY", "RURELE", "SAIL", "SBICAR", "SBILIF", "SHRCEM", "SHRTRA", "SIEMEN", "SOLIN", "SONBLW", "SRF", "STABAN", "SUNPHA", "SUPIND", "SUZENE",
-    "SWILIM", "SYNINT", "TATELX", "TATGLO", "TATMOT", "TATPOW", "TATSTE", "TATTEC", "TCS", "TECMAH", "TITIND", "TORPHA", "TORPOW", "TRENT", "TUBIN",
-    "TVSMOT", "ULTCEM", "UNIBAN", "UNIP", "UNISPI", "VARBEV", "VEDLIM", "VOLTAS", "WAAENE", "WIPRO", "YESBAN", "ZOMLIM"];
-
-const manualMap = {
-    "ABB": "ABB", "ABBPOW": "POWERINDIA", "ADAENT": "ADANIENT", "ADAGRE": "ADANIGREEN", "ADAPOR": "ADANIPORTS", "ADATRA": "ADANIENSOL",
-    "ADICAP": "ABCAPITAL", "ALKLAB": "ALKEM", "AMBCE": "AMBUJACEM", "AMBEN": "AMBER", "ANGBRO": "ANGELONE", "APLAPO": "APLAPOLLO", "APOHOS": "APOLLOHOSP",
-    "ASHLEY": "ASHOKLEY", "ASIPAI": "ASIANPAINT", "ASTPOL": "ASTRAL", "AURPHA": "AUROPHARMA", "AUSMA": "AUBANK", "AVESUP": "DMART", "AXIBAN": "AXISBANK",
-    "BAAUTO": "BAJAJ-AUTO", "BAFINS": "BAJAJFINSV", "BAJFI": "BAJFINANCE", "BAJHOL": "BAJAJHLDNG", "BANBAN": "BANDHANBNK", "BANBAR": "BANKBARODA",
-    "BANIND": "BANKINDIA", "BHAAIR": "BHARTIARTL", "BHADYN": "BDL", "BHAELE": "BEL", "BHAFOR": "BHARATFORG", "BHAINF": "INDUSTOWER", "BHAPET": "BPCL",
-    "BHEL": "BHEL", "BIOCON": "BIOCON", "BLUSTA": "BLUESTARCO", "BOSLIM": "BOSCHLTD", "BRIIND": "BRITANNIA", "BSE": "BSE", "CADHEA": "ZYDUSLIFE",
-    "CANBAN": "CANBK", "CDSL": "CDSL", "CHOINV": "CHOLAFIN", "CIPLA": "CIPLA", "COALIN": "COALINDIA", "COLPAL": "COLPAL", "COMAGE": "CAMS",
-    "CONCOR": "CONCOR", "CROGR": "CROMPTON", "CROGRE": "CGPOWER", "CUMIND": "CUMMINSIND", "DABUR": "DABUR", "DELLIM": "DELHIVERY",
-    "DIVLAB": "DIVISLAB", "DIXTEC": "DIXON", "DLFLIM": "DLF", "DRREDD": "DRREDDY", "EICMOT": "EICHERMOT", "EXIIND": "EXIDEIND", "FEDBAN": "FEDERALBNK",
-    "FORHEA": "FORTIS", "FSNECO": "NYKAA", "GAIL": "GAIL", "GLEPHA": "GLENMARK", "GMRINF": "GMRAIRPORT", "GODCON": "GODREJCP", "GODPRO": "GODREJPROP",
-    "GRASIM": "GRASIM", "HAVIND": "HAVELLS", "HCLTEC": "HCLTECH", "HDFAMC": "HDFCAMC", "HDFBAN": "HDFCBANK", "HDFSTA": "HDFCLIFE", "HERHON": "HEROMOTOCO",
-    "HINAER": "HAL", "HINDAL": "HINDALCO", "HINLEV": "HINDUNILVR", "HINPET": "HINDPETRO", "HINZIN": "HINDZINC", "HUDCO": "HUDCO", "ICIBAN": "ICICIBANK",
-    "ICILOM": "ICICIGI", "ICIPRU": "ICICIPRULI", "IDECEL": "IDEA", "IDFBAN": "IDFCFIRSTB", "IIFWEA": "360ONE", "INDBA": "INDUSINDBK", "INDEN": "IEX",
-    "INDHO": "SAMMAANCAP", "INDHOT": "INDHOTEL", "INDIBA": "INDIANB", "INDOIL": "IOC", "INDR": "IRFC", "INDREN": "IREDA", "INFEDG": "NAUKRI",
-    "INFTEC": "INFY", "INOWIN": "INOXWIND", "INTAVI": "INDIGO", "ITC": "ITC", "JINSP": "JINDALSTEL", "JIOFIN": "JIOFIN", "JSWENE": "JSWENERGY",
-    "JSWSTE": "JSWSTEEL", "JUBFOO": "JUBLFOOD", "KALJEW": "KALYANKJIL", "KAYTEC": "KAYNES", "KEIIND": "KEI", "KFITEC": "KFINTECH", "KOTAKBANK": "KOTAKBANK",
-    "KPITE": "KPITTECH", "LARTOU": "LT", "LAULAB": "LAURUSLABS", "LIC": "LICI", "LICHF": "LICHSGFIN", "LTFINA": "LTF", "LTINFO": "LTM", "LUPIN": "LUPIN",
-    "MACDEV": "LODHA", "M&M": "M&M", "MANAFI": "MANAPPURAM", "MAPHA": "MANKIND", "MARLIM": "MARICO", "MARUTI": "MARUTI", "MAXFIN": "MFSL",
-    "MAXHEA": "MAXHEALTH", "MAZDOC": "MAZDOCK", "MCX": "MCX", "UNOMINDA": "UNOMINDA", "MOTHERSON": "MOTHERSON", "MPHLIM": "MPHASIS", "MUTFIN": "MUTHOOTFIN",
-    "NATIONALUM": "NATIONALUM", "NMDC": "NMDC", "NBCC": "NBCC", "NESIND": "NESTLEIND", "NHPC": "NHPC", "NIITEC": "COFORGE", "NTPC": "NTPC", "NUVWEA": "NUVAMA",
-    "OBEREA": "OBEROIRLTY", "ODICEM": "DALBHARAT", "OILIND": "OIL", "ONE97": "PAYTM", "ONGC": "ONGC", "ORAFIN": "OFSS", "PAGIND": "PAGEIND",
-    "PBFINT": "POLICYBZR", "PERSYS": "PERSISTENT", "PETLNG": "PETRONET", "PGELEC": "PGEL", "PHOMIL": "PHOENIXLTD", "PIDIND": "PIDILITIND",
-    "PIIND": "PIIND", "PIRPHA": "PPLPHARMA", "PNBHOU": "PNBHOUSING", "POLI": "POLYCAB", "POWFIN": "PFC", "POWGRI": "POWERGRID", "PREENR": "PREMIERENE",
-    "PREEST": "PRESTIGE", "PUNBAN": "PNB", "RAIVIK": "RVNL", "RBLBAN": "RBLBANK", "RELIND": "RELIANCE", "RUCSOY": "PATANJALI", "RURELE": "RECLTD",
-    "SAIL": "SAIL", "SBICAR": "SBICARD", "SBILIF": "SBILIFE", "SHRCEM": "SHREECEM", "SHRTRA": "SHRIRAMFIN", "SIEMEN": "SIEMENS", "SOLIN": "SOLARINDS",
-    "SONBLW": "SONACOMS", "SRF": "SRF", "STABAN": "SBIN", "SUNPHA": "SUNPHARMA", "SUPIND": "SUPREMEIND", "SUZENE": "SUZLON", "SYNINT": "SYNGENE",
-    "SWILIM": "SWIGGY", "TATELX": "TATAELXSI", "TATGLO": "TATACONSUM", "TATMOT": "TMPV", "TATPOW": "TATAPOWER", "TATSTE": "TATASTEEL",
-    "TATTEC": "TATATECH", "TCS": "TCS", "TECMAH": "TECHM", "TITIND": "TITAN", "TORPHA": "TORNTPHARM", "TORPOW": "TORNTPOWER", "TRENT": "TRENT",
-    "TUBIN": "TIINDIA", "TVSMOT": "TVSMOTOR", "ULTCEM": "ULTRACEMCO", "UNIBAN": "UNIONBANK", "UNIP": "UPL", "UNISPI": "UNITDSPR", "VARBEV": "VBL",
-    "VEDLIM": "VEDL", "VOLTAS": "VOLTAS", "WAAENE": "WAAREEENER", "WIPRO": "WIPRO", "YESBAN": "YESBANK", "ZOMLIM": "ETERNAL"
-};
 
 function downloadAndParseCSV(url) {
     return new Promise(async (resolve, reject) => {
@@ -235,7 +188,7 @@ async function loadNseCompanyMap() {
                 if (map.size > 0) {
                     fs.writeFileSync(NSE_CACHE_FILE, JSON.stringify(Object.fromEntries(map)));
                 }
-            }).catch(() => {});
+            }).catch(() => { });
             return new Map(Object.entries(cached));
         }
     } catch (e) {
@@ -248,7 +201,7 @@ async function loadNseCompanyMap() {
             const dir = path.dirname(NSE_CACHE_FILE);
             if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
             fs.writeFileSync(NSE_CACHE_FILE, JSON.stringify(Object.fromEntries(map)));
-        } catch (e) {}
+        } catch (e) { }
     }
     return map;
 }
@@ -292,29 +245,13 @@ async function fetchTop200Stocks() {
         const indicesList = [];
         const currentFutures = [];
 
-        const INDICES = [
-            { name: "NIFTY", token: "13", segment: "NSE", searchNames: ["Nifty 50", "NIFTY 50", "Nifty50"] },
-            { name: "NIFTY IT", token: "29", segment: "NSE", searchNames: ["Nifty IT", "NIFTY IT", "NIFTYIT"] },
-            { name: "BANKNIFTY", token: "25", segment: "NSE", searchNames: ["Nifty Bank", "NIFTY BANK", "BANKNIFTY"] },
-            { name: "NIFTY FMCG", token: "28", segment: "NSE", searchNames: ["Nifty FMCG", "NIFTY FMCG"] },
-            { name: "NIFTY PHARMA", token: "32", segment: "NSE", searchNames: ["Nifty Pharma", "NIFTY PHARMA"] },
-            { name: "NIFTY PSU BANK", token: "33", segment: "NSE", searchNames: ["Nifty PSU Bank", "NIFTY PSU BANK"] },
-            { name: "NIFTY AUTO", token: "14", segment: "NSE", searchNames: ["Nifty Auto", "NIFTY AUTO"] },
-            { name: "NIFTY METAL", token: "31", segment: "NSE", searchNames: ["Nifty Metal", "NIFTY METAL"] },
-            { name: "NIFTY COMMODITIES", token: "39", segment: "NSE", searchNames: ["Nifty Commodities", "NIFTY COMMODITIES"] },
-            { name: "FINNIFTY", token: "27", segment: "NSE", searchNames: ["Nifty Fin Services", "NIFTY FINANCIAL SERVICES", "FINNIFTY", "Finnifty"] }
-        ];
-
         INDICES.forEach(idx => {
-            let foundToken = idx.token;
-            const found = allScrips.find(s => s.segment === "I" && idx.searchNames.some(sn => s.name === sn || s.symbol === sn));
-            if (found) {
-                foundToken = found.token;
-            }
+            const foundToken = idx.token;
 
             store.symbolToTokenMaster[idx.name] = foundToken;
+            store.symbolToTokenMaster[`${idx.name}:IDX_I`] = foundToken;
             store.tokenToName[foundToken] = idx.name;
-            store.tokenToExchange[foundToken] = idx.segment;
+            store.tokenToExchange[foundToken] = idx.segment || "IDX_I";
 
             const idxFuts = nfoScrips.filter(f => f.name === idx.name && (f.instrumenttype === "FUTIDX" || f.symbol.startsWith(idx.name)));
             const expiries = [...new Set(idxFuts.map(f => f.expiry))].sort((a, b) => new Date(a) - new Date(b)).slice(0, 3);
@@ -323,9 +260,10 @@ async function fetchTop200Stocks() {
                 name: idx.name,
                 userCode: idx.name,
                 token: foundToken,
+                dhanToken: idx.dhanToken,
                 actualSymbol: idx.name,
                 fullName: idx.name,
-                segment: idx.segment,
+                segment: idx.segment || "IDX_I",
                 expiry: expiries[0] || null,
                 expiries: expiries
             });
@@ -448,8 +386,8 @@ async function fetchTop200Stocks() {
         }, 3000);
         store.futures = currentFutures;
 
-        Stock.bulkCreate(finalStocks, { 
-            updateOnDuplicate: ['fullName', 'name', 'userCode', 'actualSymbol', 'segment', 'updatedAt'] 
+        Stock.bulkCreate(finalStocks, {
+            updateOnDuplicate: ['fullName', 'name', 'userCode', 'actualSymbol', 'segment', 'updatedAt']
         }).then(() => {
             console.log(`[MasterScrip] Successfully synced and updated ${finalStocks.length} stocks with full company names in DB.`);
         }).catch(e => console.error("DB Sync Error (Stocks):", e.message));

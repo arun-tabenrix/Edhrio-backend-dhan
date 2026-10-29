@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
 const { WebSocketServer, WebSocket } = require('ws');
+const EVENTS = require('../constants/socketEvents');
 
 const CACHE_FILE = path.join(__dirname, '../data/indices_cache.json');
 
@@ -108,7 +109,7 @@ let rootIo = null;
 function broadcast(payload) {
     const message = JSON.stringify(payload);
 
-    // 1. Broadcast to Native WebSocket clients
+    // 1. Broadcast to Native WebSocket clients (fallback)
     if (wss && wss.clients) {
         wss.clients.forEach(client => {
             if (client.readyState === WebSocket.OPEN) {
@@ -117,19 +118,127 @@ function broadcast(payload) {
         });
     }
 
-    // 2. Broadcast to Socket.IO (/indices namespace and root indices_room)
+    // 2. Broadcast globally on main Socket.IO instance (Port 4000) exactly like stocks
+    if (rootIo) {
+        if (payload.type === 'UPDATE') {
+            // Emits 'indexUpdate' globally to all connected clients on main socket (mirrors 'stockUpdate')
+            rootIo.emit(EVENTS.INDEX_UPDATE, payload.data);
+            rootIo.emit('indices_update', payload.data); // alias
+
+            // Also emit to tick_<SYMBOL> room if frontend requested live ticks for this index
+            const rawSym = payload.data?.name || payload.data?.symbol;
+            if (rawSym) {
+                const cleanSym = String(rawSym).toUpperCase().replace(/-EQ$/, "").trim();
+                const roomName = `tick_${cleanSym}`;
+                const now = new Date();
+                const tickTimeIso = payload.timestamp || payload.data?.updatedAt || now.toISOString();
+                const tickTimeMs = new Date(tickTimeIso).getTime();
+                const readableTickTime = new Date(tickTimeMs).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+                const ltpNum = parseFloat(payload.data?.ltp || 0);
+                const openNum = parseFloat(payload.data?.open || ltpNum);
+                const highNum = parseFloat(payload.data?.high || ltpNum);
+                const lowNum = parseFloat(payload.data?.low || ltpNum);
+                const closeNum = parseFloat(payload.data?.close || ltpNum);
+                const changeStr = payload.data?.change || "0.00";
+                const pChangeStr = payload.data?.percentChange || "0.00%";
+
+                const indexTickPayload = {
+                    token: payload.data.token,
+                    dhanToken: payload.data.dhanToken,
+                    symbol: cleanSym,
+                    symbolWithEq: cleanSym,
+                    exchange: "IDX_I",
+                    receivedAt: now.toISOString(),
+                    data: {
+                        time: Math.floor(tickTimeMs / 1000),
+                        tickTime: tickTimeIso,
+                        readableTickTime: readableTickTime,
+                        open: openNum,
+                        high: highNum,
+                        low: lowNum,
+                        close: closeNum,
+                        interval: "FIVE_MINUTE",
+                        last_traded_price: ltpNum,
+                        volume: 0,
+                        change: changeStr,
+                        percent_change: pChangeStr,
+                        percentChange: pChangeStr
+                    },
+                    raw: {
+                        datetime: tickTimeIso,
+                        open: openNum,
+                        high: highNum,
+                        low: lowNum,
+                        close: closeNum,
+                        last_traded_price: ltpNum,
+                        change: changeStr,
+                        percent_change: pChangeStr
+                    }
+                };
+
+                rootIo.to(roomName).emit(EVENTS.LIVE_TICK, indexTickPayload);
+                rootIo.to(roomName).emit("liveticks", indexTickPayload);
+
+                rootIo.to(roomName).emit(EVENTS.STRATEGY_LIVE_TICK, {
+                    symbol: cleanSym,
+                    raw: indexTickPayload.raw,
+                    overview: {
+                        symbolToken: payload.data.token,
+                        token: payload.data.token,
+                        dhanToken: payload.data.dhanToken,
+                        tradingSymbol: cleanSym,
+                        symbol: cleanSym,
+                        exchange: "IDX_I",
+                        ltp: ltpNum,
+                        last_traded_price: ltpNum,
+                        close: closeNum,
+                        close_price: closeNum.toFixed(2),
+                        open: openNum,
+                        open_price_day: openNum.toFixed(2),
+                        high: highNum,
+                        high_price_day: highNum.toFixed(2),
+                        low: lowNum,
+                        low_price_day: lowNum.toFixed(2),
+                        volume: 0,
+                        tradeVolume: 0,
+                        change: changeStr,
+                        net_change: parseFloat(changeStr || 0),
+                        percent_change: pChangeStr,
+                        percentChange: pChangeStr,
+                        depth: { buy: [], sell: [] },
+                        best_five_buy: [],
+                        best_five_sell: [],
+                        interval: "FIVE_MINUTE",
+                        datetime: tickTimeIso,
+                        exchange_timestamp: tickTimeIso,
+                        last_update_time: tickTimeIso,
+                        readable_timestamp: readableTickTime,
+                        status: "live",
+                        day_high: highNum,
+                        day_low: lowNum,
+                        day_open: openNum,
+                        day_close: closeNum
+                    }
+                });
+            }
+
+            rootIo.to('indices_room').emit('indices_update', payload.data);
+        } else if (payload.type === 'SNAPSHOT') {
+            // Emits 'indices' globally to all connected clients on main socket (mirrors 'stocks')
+            rootIo.emit(EVENTS.INDICES_LIST, payload.data);
+            rootIo.emit('indices_snapshot', payload.data); // alias
+            rootIo.to('indices_room').emit('indices_snapshot', payload.data);
+        }
+    }
+
+    // 3. Dedicated /indices namespace support
     if (socketIoNamespace) {
         if (payload.type === 'UPDATE') {
             socketIoNamespace.emit('indices_update', payload.data);
+            socketIoNamespace.emit(EVENTS.INDEX_UPDATE, payload.data);
         } else if (payload.type === 'SNAPSHOT') {
             socketIoNamespace.emit('indices_snapshot', payload.data);
-        }
-    }
-    if (rootIo) {
-        if (payload.type === 'UPDATE') {
-            rootIo.to('indices_room').emit('indices_update', payload.data);
-        } else if (payload.type === 'SNAPSHOT') {
-            rootIo.to('indices_room').emit('indices_snapshot', payload.data);
+            socketIoNamespace.emit(EVENTS.INDICES_LIST, payload.data);
         }
     }
 }
@@ -141,8 +250,16 @@ function handleIndexTick(tick) {
 
     const rawToken = String(tick.token || tick.securityId || "").trim();
     const rawSymbol = String(tick.symbol || "").trim().toUpperCase();
+    const exchange = String(tick.exchange || tick.exchangeSegment || "").trim().toUpperCase();
 
-    const config = dhanTokenMap.get(rawToken) || tokenMap.get(rawToken) || nameMap.get(rawSymbol);
+    // Prevent equity ticks (like ABB) from colliding with Dhan index token IDs (like 13 for NIFTY)
+    if ((exchange === 'NSE' || exchange === 'BSE' || exchange === 'MCX') && !nameMap.has(rawSymbol)) {
+        return;
+    }
+
+    const config = nameMap.get(rawSymbol) || 
+                   (exchange === 'IDX_I' || exchange === '0' || !exchange ? dhanTokenMap.get(rawToken) : null) || 
+                   tokenMap.get(rawToken);
     if (!config) return;
 
     const current = indicesState.get(config.token);
@@ -338,14 +455,24 @@ function initIndicesSocket(httpServer, io) {
             socket.on('ping', () => socket.emit('pong'));
         });
 
-        // 2. Allow clients on the main connection to subscribe as well
+        // 2. Allow clients on the main connection to receive and request indices anytime
         rootIo.on('connection', (socket) => {
-            socket.on('subscribe_indices', () => {
-                socket.join('indices_room');
-                socket.emit('indices_snapshot', getAllIndices());
+            // Push initial indices snapshot on connect (mirrors 'stocks')
+            socket.emit(EVENTS.INDICES_LIST, getAllIndices());
+            socket.emit('indices_snapshot', getAllIndices());
+
+            socket.on(EVENTS.GET_ALL_INDICES, () => {
+                socket.emit(EVENTS.INDICES_LIST, getAllIndices());
+            });
+            socket.on('getAllIndices', () => {
+                socket.emit(EVENTS.INDICES_LIST, getAllIndices());
             });
             socket.on('get_indices', () => {
-                socket.emit('indices_snapshot', getAllIndices());
+                socket.emit(EVENTS.INDICES_LIST, getAllIndices());
+            });
+            socket.on('subscribe_indices', () => {
+                socket.join('indices_room');
+                socket.emit(EVENTS.INDICES_LIST, getAllIndices());
             });
         });
     }
@@ -357,11 +484,129 @@ function initIndicesSocket(httpServer, io) {
         });
     }, 3000);
 
-    console.log('[IndicesWS] Dedicated Indices WebSocket service initialized at ws://localhost:PORT/indices and io.of("/indices")');
+    console.log('[IndicesLiveSocket] Live Indices unified on main Socket.IO server (Port 4000). Events: "indices", "indexUpdate", "getIndices"');
+}
+
+// Continuous 1-second live tick pulse: ensures subscribed index rooms (tick_<SYMBOL>) receive a live tick every second
+setInterval(() => {
+    if (!rootIo) return;
+
+    for (const cfg of INDICES_CONFIG) {
+        const roomName = `tick_${cfg.name}`;
+        const subscriberCount = rootIo.sockets?.adapter?.rooms?.get(roomName)?.size || 0;
+        if (subscriberCount <= 0) continue;
+
+        const state = indicesState.get(cfg.token);
+        if (!state || !state.ltp) continue;
+
+        const now = new Date();
+        const tickTimeIso = now.toISOString();
+        const tickTimeMs = now.getTime();
+        const readableTickTime = now.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+        const ltpNum = parseFloat(state.ltp || 0);
+        const openNum = parseFloat(state.open || ltpNum);
+        const highNum = parseFloat(state.high || ltpNum);
+        const lowNum = parseFloat(state.low || ltpNum);
+        const closeNum = parseFloat(state.close || ltpNum);
+        const changeStr = state.change || "0.00";
+        const pChangeStr = state.percentChange || "0.00%";
+
+        const indexTickPayload = {
+            token: state.token,
+            dhanToken: state.dhanToken,
+            symbol: cfg.name,
+            symbolWithEq: cfg.name,
+            exchange: "IDX_I",
+            receivedAt: tickTimeIso,
+            data: {
+                time: Math.floor(tickTimeMs / 1000),
+                tickTime: tickTimeIso,
+                readableTickTime: readableTickTime,
+                open: openNum,
+                high: highNum,
+                low: lowNum,
+                close: closeNum,
+                interval: "FIVE_MINUTE",
+                last_traded_price: ltpNum,
+                volume: 0,
+                change: changeStr,
+                percent_change: pChangeStr,
+                percentChange: pChangeStr
+            },
+            raw: {
+                datetime: tickTimeIso,
+                open: openNum,
+                high: highNum,
+                low: lowNum,
+                close: closeNum,
+                last_traded_price: ltpNum,
+                change: changeStr,
+                percent_change: pChangeStr
+            }
+        };
+
+        rootIo.to(roomName).emit(EVENTS.LIVE_TICK, indexTickPayload);
+        rootIo.to(roomName).emit("liveticks", indexTickPayload);
+
+        rootIo.to(roomName).emit(EVENTS.STRATEGY_LIVE_TICK, {
+            symbol: cfg.name,
+            raw: indexTickPayload.raw,
+            overview: {
+                symbolToken: state.token,
+                token: state.token,
+                dhanToken: state.dhanToken,
+                tradingSymbol: cfg.name,
+                symbol: cfg.name,
+                exchange: "IDX_I",
+                ltp: ltpNum,
+                last_traded_price: ltpNum,
+                close: closeNum,
+                close_price: closeNum.toFixed(2),
+                open: openNum,
+                open_price_day: openNum.toFixed(2),
+                high: highNum,
+                high_price_day: highNum.toFixed(2),
+                low: lowNum,
+                low_price_day: lowNum.toFixed(2),
+                volume: 0,
+                tradeVolume: 0,
+                change: changeStr,
+                net_change: parseFloat(changeStr || 0),
+                percent_change: pChangeStr,
+                percentChange: pChangeStr,
+                depth: { buy: [], sell: [] },
+                best_five_buy: [],
+                best_five_sell: [],
+                interval: "FIVE_MINUTE",
+                datetime: tickTimeIso,
+                exchange_timestamp: tickTimeIso,
+                last_update_time: tickTimeIso,
+                readable_timestamp: readableTickTime,
+                status: "live",
+                lower_circuit: 0,
+                upper_circuit: 0,
+                fiftytwo_week_low: 0,
+                fiftytwo_week_high: 0,
+                total_buy_quantity: 0,
+                total_sell_quantity: 0,
+                last_trade_quantity: 0,
+                open_interest: 0,
+                day_high: highNum,
+                day_low: lowNum,
+                day_open: openNum,
+                day_close: closeNum
+            }
+        });
+    }
+}, 1000);
+
+function setRootIo(io) {
+    rootIo = io;
 }
 
 module.exports = {
     initIndicesSocket,
+    setRootIo,
     handleIndexTick,
     getAllIndices,
     INDICES_CONFIG

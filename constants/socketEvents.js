@@ -47,6 +47,10 @@ module.exports = {
     STOCK_UPDATE: "stockUpdate",
     LIVE_TICK: "liveTick",
     
+    GET_ALL_INDICES: "getIndices",
+    INDICES_LIST: "indices",
+    INDEX_UPDATE: "indexUpdate",
+    
     GOLD_UPDATE: "goldUpdate",
     ALERT_TRIGGERED: "ALERT_TRIGGERED",
     SYNC_STATUS: "syncStatus",

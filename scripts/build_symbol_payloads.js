@@ -2,15 +2,7 @@ require("dotenv").config();
 const db = require("../services/prediction_engine/db");
 const { generate_payload } = require("../services/prediction_engine/calculate_parameters");
 
-const manualMap = {
-    "DABIND": "DABUR",
-    "KOTMAH": "KOTAKBANK",
-    "MAHMAH": "M&M",
-    "MININD": "UNOMINDA",
-    "MOTSUM": "MOTHERSON",
-    "NATALU": "NATIONALUM",
-    "NATMIN": "NMDC"
-};
+const { manualMap } = require("../constants/stockSymbols");
 
 async function main() {
     await db.initDB();

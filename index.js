@@ -47,6 +47,7 @@ const { loadDynamicHolidays } = require("./services/marketCalendar");
 const publicRoutes = require("./routes/publicRoutes");
 const { startLandingSchedulers } = require("./services/landingSyncService");
 const { initIndicesSocket } = require("./services/indicesSocketService");
+const { startIndices5mSchedulers } = require("./services/postMarketIndicesSyncService");
 
 const app = express();
 app.use(express.static('public'));
@@ -244,6 +245,7 @@ async function bootstrap() {
           await manageWebSocket(loginData, io);
           startSchedulers();
           startLandingSchedulers();
+          startIndices5mSchedulers();
 
           startPredictionServices(); // Start collectors/gap filler; scheduler is already armed.
           startupState.marketFeedsReady = true;

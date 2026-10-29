@@ -63,4 +63,45 @@ router.get('/company-info/:securityId', async (req, res) => {
     }
 });
 
+/**
+ * GET /api/public/indices
+ * Reads live indices snapshot from RAM cache (0 DB queries, 0 Dhan calls).
+ */
+router.get('/indices', (req, res) => {
+    try {
+        const { getAllIndices } = require('../services/indicesSocketService');
+        const data = getAllIndices();
+        res.json({
+            success: true,
+            count: data.length,
+            updatedAt: new Date().toISOString(),
+            data
+        });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+/**
+ * GET /api/public/indices/chart/:symbol
+ * Serves 5-minute historical candles from Test_db.indices table for charts
+ * Query params: ?days=5 (default 5 days)
+ */
+router.get('/indices/chart/:symbol', async (req, res) => {
+    try {
+        const { getIndex5mCandles } = require('../services/postMarketIndicesSyncService');
+        const symbol = req.params.symbol.toUpperCase().trim();
+        const days = parseInt(req.query.days, 10) || 5;
+        const candles = await getIndex5mCandles(symbol, days);
+        res.json({
+            success: true,
+            symbol,
+            count: candles.length,
+            data: candles
+        });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 module.exports = router;

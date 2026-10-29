@@ -27,6 +27,11 @@ const CIRCUIT_FAIL_THRESHOLD = 3;        // 3 consecutive failures = open circui
 
 let _apiQueueCount = 0;
 
+function isIndexSymbol(symbol) {
+    const s = String(symbol || '').trim().toUpperCase();
+    return s.includes('NIFTY') || s.includes('SENSEX') || s.includes('BANKEX') || s.includes('FINNIFTY');
+}
+
 function overlayRecentLiveCandles(data, { token, symbol, exchange, interval, latestMarketData }) {
     if (!Array.isArray(data) || data.length === 0) return data;
 
@@ -240,8 +245,8 @@ async function repairLastDayPlaceholderVolumes({
         .map((raw) => buildDbCandleFromAngel(raw, { symbol, token, exchange, interval, extraInfo }))
         .filter(Boolean);
 
-    if (!repairRows.length) {
-        console.warn(`[DB Repair] ${symbol} ${latestDate}: repair data had no valid non-placeholder volume candles.`);
+    if (!repairRows.length || isIndexSymbol(symbol)) {
+        if (!repairRows.length) console.warn(`[DB Repair] ${symbol} ${latestDate}: repair data had no valid non-placeholder volume candles.`);
         return dbCandles;
     }
 
@@ -335,8 +340,8 @@ async function repairRequestedLastDayMissingCandles({
         .map((raw) => buildDbCandleFromAngel(raw, { symbol, token, exchange, interval, extraInfo }))
         .filter((candle) => candle && expectedSlotSet.has(candle.timestamp.getTime()));
 
-    if (!repairRows.length) {
-        console.warn(`[DB Repair] ${symbol} ${requestedDate}: no valid missing-day candles after validation.`);
+    if (!repairRows.length || isIndexSymbol(symbol)) {
+        if (!repairRows.length) console.warn(`[DB Repair] ${symbol} ${requestedDate}: no valid missing-day candles after validation.`);
         return dbCandles;
     }
 
@@ -931,7 +936,7 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
         const filteredData = sortedData.filter(c => isIntradayTimestampAllowed(c.timestamp, exchange, interval));
         // NSE / BSE / NFO / BFO — 15:25 is the last valid intraday candle marker
 
-        if (filteredData?.length > 0 && exchange !== "MCX") {
+        if (filteredData?.length > 0 && exchange !== "MCX" && !isIndexSymbol(symbol)) {
             await ModelToUse.bulkCreate(filteredData, {
                 updateOnDuplicate: ['open', 'high', 'low', 'close', 'volume']
             });

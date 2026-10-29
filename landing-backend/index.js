@@ -77,7 +77,7 @@ async function start() {
 
         app.listen(PORT, '0.0.0.0', () => {
             console.log(`\n======================================================`);
-            console.log(`🚀 KLYPTO LANDING API RUNNING ON PORT: ${PORT}`);
+            console.log(`KLYPTO LANDING API RUNNING ON PORT: ${PORT}`);
             console.log(`------------------------------------------------------`);
             console.log(`HEALTH:        http://localhost:${PORT}/health`);
             console.log(`NEWS:          http://localhost:${PORT}/api/market/news`);

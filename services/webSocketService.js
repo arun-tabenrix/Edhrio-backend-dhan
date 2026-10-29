@@ -220,8 +220,21 @@ function formatDhanTick(data) {
     const securityId = String(data.securityId || data.token || "");
     if (!securityId) return null;
 
-    const symbol = store.tokenToName[securityId] || securityId;
-    const exchange = store.tokenToExchange[securityId] || "NSE";
+    const { findIndexConfig } = require("../constants/stockSymbols");
+    const seg = data.exchangeSegment !== undefined ? Number(data.exchangeSegment) : null;
+    const isExplicitIndex = seg === 0 || data.exchange === "IDX_I" || data.exchangeSegment === "IDX_I";
+
+    let symbol = store.tokenToName[securityId] || securityId;
+    let exchange = store.tokenToExchange[securityId] || "NSE";
+
+    const indexConfig = isExplicitIndex 
+        ? findIndexConfig(securityId) 
+        : (exchange === "IDX_I" ? findIndexConfig(securityId) : null);
+
+    if (indexConfig && (isExplicitIndex || exchange === "IDX_I")) {
+        symbol = indexConfig.name;
+        exchange = "IDX_I";
+    }
 
     const ltp = Number(data.ltp ?? data.LTP ?? data.last_price ?? data.lastTradedPrice ?? data.lp ?? 0);
     const close = Number(data.closePrice ?? data.close ?? data.close_price ?? ltp);
@@ -233,7 +246,8 @@ function formatDhanTick(data) {
 
     const formatted = {
         symbol: symbol,
-        token: securityId,
+        token: (indexConfig && exchange === "IDX_I") ? indexConfig.token : securityId,
+        dhanToken: indexConfig ? indexConfig.dhanToken : undefined,
         exchange: exchange,
         last_traded_price: ltp.toFixed(2),
         open_price_day: open.toFixed(2),
@@ -446,6 +460,12 @@ async function startWebSocketConnection(loginData, io) {
                 try {
                     handleIndexTick(formatted);
                 } catch (e) { }
+
+                const { findIndexConfig } = require("../constants/stockSymbols");
+                const isIndexTick = Boolean(findIndexConfig(formatted.symbol)) || formatted.exchange === "IDX_I";
+                if (isIndexTick) {
+                    return;
+                }
 
                 handleIndicatorBroadcast(formatted).catch((err) => {
                     if (ENABLE_MARKET_DEBUG_LOGS) {
@@ -736,11 +756,28 @@ setInterval(() => {
             last_traded_price: formatted.last_traded_price || tickClose,
         });
 
+        const { findIndexConfig } = require("../constants/stockSymbols");
+        const indexConfig = findIndexConfig(sym) || findIndexConfig(formatted.symbol);
+        const isIndex = Boolean(indexConfig) || exchange === 'IDX_I' || formatted.exchange === 'IDX_I';
+
+        const lastPriceVal = parseFloat(formatted.last_traded_price || tickClose || 0);
+        const closePriceVal = parseFloat(formatted.close_price || formatted.close || tickClose || lastPriceVal);
+        const rawDiff = lastPriceVal - closePriceVal;
+        const changeStr = closePriceVal > 0 ? (rawDiff > 0 ? "+" : "") + rawDiff.toFixed(2) : "0.00";
+        const pChangeStr = closePriceVal > 0 ? ((rawDiff / closePriceVal) * 100).toFixed(2) + "%" : "0.00%";
+
+        const tokenToUse = isIndex && indexConfig ? indexConfig.token : cleanToken;
+        const dhanTokenToUse = isIndex && indexConfig ? indexConfig.dhanToken : undefined;
+        const symbolToUse = isIndex && indexConfig ? indexConfig.name : (formatted.symbol || sym);
+        const symbolWithEqToUse = isIndex ? symbolToUse : (symbolToUse + "-EQ");
+        const exchangeToUse = isIndex ? "IDX_I" : formatted.exchange;
+
         const liveTicksPayload = {
-            token: cleanToken,
-            symbol: formatted.symbol,
-            symbolWithEq: formatted.symbol + "-EQ",
-            exchange: formatted.exchange,
+            token: tokenToUse,
+            ...(dhanTokenToUse ? { dhanToken: dhanTokenToUse } : {}),
+            symbol: symbolToUse,
+            symbolWithEq: symbolWithEqToUse,
+            exchange: exchangeToUse,
             receivedAt: emitTickIso,
             data: {
                 time: Math.floor(emitTickMs / 1000),
@@ -751,40 +788,56 @@ setInterval(() => {
                 low: tickLow,
                 close: tickClose,
                 interval: candle.interval || LIVE_TICK_CHART_INTERVAL,
-                last_traded_price: formatted.last_traded_price,
-                volume: tickVolume
+                last_traded_price: lastPriceVal,
+                volume: isIndex ? 0 : tickVolume,
+                change: changeStr,
+                percent_change: pChangeStr,
+                percentChange: pChangeStr
             },
-            raw: compactRaw
+            raw: {
+                ...compactRaw,
+                change: changeStr,
+                percent_change: pChangeStr
+            }
         };
         liveTicksPayload.source = websocketFresh ? "dhan_ws" : "dhan_cached";
 
         emitToTickRoom(global.socketIoInstance, sym, EVENTS.LIVE_TICK, liveTicksPayload);
         emitToTickRoom(global.socketIoInstance, sym, 'liveticks', liveTicksPayload);
 
-        const bestFive = getBestFiveFromTick(formatted);
+        const bestFive = isIndex ? { best_five_buy: [], best_five_sell: [] } : getBestFiveFromTick(formatted);
         const fullOverview = {
             ...sanitizeRawTickForPayload(formatted),
             ...bestFive,
+            symbolToken: tokenToUse,
+            token: tokenToUse,
+            ...(dhanTokenToUse ? { dhanToken: dhanTokenToUse } : {}),
+            tradingSymbol: symbolToUse,
+            symbol: symbolToUse,
+            exchange: exchangeToUse,
             open: tickOpen,
             high: tickHigh,
             low: tickLow,
             close: tickClose,
             interval: candle.interval || LIVE_TICK_CHART_INTERVAL,
-            volume: tickVolume,
+            volume: isIndex ? 0 : tickVolume,
+            tradeVolume: isIndex ? 0 : tickVolume,
             datetime: emitTickIso,
             exchange_feed_time: formatted.exchange_timestamp || new Date().toISOString(),
             exchange_trade_time: formatted.exchange_timestamp || new Date().toISOString(),
-            lower_circuit: formatted.lower_circuit || 0,
-            upper_circuit: formatted.upper_circuit || 0,
+            lower_circuit: isIndex ? 0 : (formatted.lower_circuit || 0),
+            upper_circuit: isIndex ? 0 : (formatted.upper_circuit || 0),
             fiftytwo_week_low: formatted.fiftytwo_week_low || 0,
             fiftytwo_week_high: formatted.fiftytwo_week_high || 0,
-            total_buy_quantity: formatted.total_buy_quantity || 0,
-            total_sell_quantity: formatted.total_sell_quantity || 0,
-            last_trade_quantity: formatted.last_trade_quantity || formatted.last_traded_quantity || 0,
-            open_interest: formatted.open_interest || 0,
-            net_change: formatted.net_change || 0,
-            percent_change: formatted.percent_change || formatted.pChange || 0,
-            last_traded_price: formatted.last_traded_price || tickClose,
+            total_buy_quantity: isIndex ? 0 : (formatted.total_buy_quantity || 0),
+            total_sell_quantity: isIndex ? 0 : (formatted.total_sell_quantity || 0),
+            last_trade_quantity: isIndex ? 0 : (formatted.last_trade_quantity || formatted.last_traded_quantity || 0),
+            open_interest: isIndex ? 0 : (formatted.open_interest || 0),
+            net_change: parseFloat(changeStr || 0),
+            change: changeStr,
+            percent_change: pChangeStr,
+            percentChange: pChangeStr,
+            last_traded_price: lastPriceVal,
             day_high: formatted.high_price_day || tickHigh,
             day_low: formatted.low_price_day || tickLow,
             day_open: formatted.open_price_day || tickOpen,
@@ -792,8 +845,8 @@ setInterval(() => {
         };
 
         emitToTickRoom(global.socketIoInstance, sym, EVENTS.STRATEGY_LIVE_TICK, {
-            symbol: formatted.exchange === 'NSE' ? `${formatted.symbol}-EQ` : formatted.symbol,
-            raw: compactRaw,
+            symbol: isIndex ? symbolToUse : (formatted.exchange === 'NSE' ? `${formatted.symbol}-EQ` : formatted.symbol),
+            raw: liveTicksPayload.raw,
             overview: fullOverview,
             source: liveTicksPayload.source
         });
