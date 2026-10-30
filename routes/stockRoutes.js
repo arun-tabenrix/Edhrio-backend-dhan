@@ -25,6 +25,9 @@ router.post("/updateIndicator", stockController.updateIndicator);
 
 router.post("/getTimeframes", stockController.getTimeFrames);
 router.post("/getIndicators", stockController.getIndicators);
+router.get("/getIndicators", stockController.getIndicators);
+router.post("/searchIndicators", stockController.searchIndicators);
+router.get("/searchIndicators", stockController.searchIndicators);
 router.get("/triggerSnapshot", stockController.triggerOptionSnapshot);
 router.get("/debugStore", stockController.debugStore);
 router.get("/getFormattedOptionChain", stockController.getFormattedOptionChain);

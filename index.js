@@ -30,6 +30,7 @@ const {
 const cors = require("cors");
 
 const stockRoutes = require("./routes/stockRoutes");
+const stockController = require("./controllers/stockController");
 const optionsRoutes = require("./routes/optionsRoutes");
 const futuresRoutes = require("./routes/futuresRoutes");
 const authRoutes = require("./routes/authRoutes");
@@ -145,6 +146,14 @@ app.use("/api/trades", tradeRoutes);
 app.use("/api/strategy", strategyRoutes);
 app.use("/api", predictionRouter);
 app.use("/api/public", publicRoutes);
+
+// Direct root indicators endpoint with pagination (50 items per page by default)
+app.post("/getIndicators", stockController.getIndicators);
+app.get("/getIndicators", stockController.getIndicators);
+
+// High-performance search endpoint (in-memory, 0 DB load on keystrokes)
+app.post("/searchIndicators", stockController.searchIndicators);
+app.get("/searchIndicators", stockController.searchIndicators);
 
 
 app.get("/", (req, res) => {

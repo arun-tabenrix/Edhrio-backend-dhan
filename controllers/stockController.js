@@ -1,4 +1,6 @@
 const { prepareCandlesWithIndicators, dispatchOrder, indicatorEngine, withDateTime } = require('../helper');
+const indicatorTree = require('../services/indicatorTree');
+const indicatorSearchService = require('../services/indicatorSearchService');
 const { logSmaRibbonIndicatorResponse } = require('../services/smaRibbonResponseLogger');
 const store = require('../services/marketStore');
 const { syncLivePrices, syncCandleData } = require('../services/stockService');
@@ -554,56 +556,118 @@ const getTimeFrames = async (req, res) => {
 
 const getIndicators = async (req, res) => {
     try {
-
-        let findIndicators = await loadIndicators();
-        // let customIndicator = await CustomIndicator.findAll({
-        //     order: [['createdAt', 'ASC']]
-        // });
-        // return res.send(customIndicator);
-
-        // const divider = { type: "-----------------------------Custom Indicator-----------------------------" };
-
-        // Combine data: standard indicators → divider → custom indicators
-        // const response = [
-        //     ...findIndicators,
-        //    customIndicator 
-        // ];
-
-
-        const { q } = req.query;
-        if (q) {
-            const result = await findIndicators.filter((vall) => vall?.label == q);
-            return await res.json({ statusCode: 200, message: 'Indicators fetched successfully', query: q, data: result });
+        let findIndicators = [];
+        try {
+            findIndicators = await loadIndicators();
+        } catch (dbErr) {
+            console.warn('[getIndicators] DB load failed, falling back to Indicator Tree registry:', dbErr.message);
+            findIndicators = indicatorTree.getAllIndicators().map((ind, idx) => ({
+                id: String(idx + 1),
+                label: ind.name,
+                slug: ind.id,
+                value: ind.defaultParams?.length || 14,
+                config: ind.defaultParams || {},
+                category: ind.category,
+                subcategory: ind.subcategory
+            }));
         }
-        else {
-            return await res.json({ statusCode: 200, message: 'Indicators fetched successfully', query: q, data: findIndicators });
+
+        if (!Array.isArray(findIndicators) || findIndicators.length === 0) {
+            findIndicators = indicatorTree.getAllIndicators().map((ind, idx) => ({
+                id: String(idx + 1),
+                label: ind.name,
+                slug: ind.id,
+                value: ind.defaultParams?.length || 14,
+                config: ind.defaultParams || {},
+                category: ind.category,
+                subcategory: ind.subcategory
+            }));
         }
+
+        const page = Math.max(1, parseInt(req.query?.page ?? req.body?.page ?? 1, 10) || 1);
+        const limit = Math.max(1, parseInt(req.query?.limit ?? req.body?.limit ?? req.query?.pageSize ?? req.body?.pageSize ?? 50, 10) || 50);
+
+        const total = findIndicators.length;
+        const totalPages = Math.ceil(total / limit) || 1;
+        const startIndex = (page - 1) * limit;
+        const paginatedData = findIndicators.slice(startIndex, startIndex + limit);
+
+        return res.json({
+            statusCode: 200,
+            success: true,
+            message: 'Indicators fetched successfully',
+            page,
+            limit,
+            total,
+            totalPages,
+            hasMore: page < totalPages,
+            data: paginatedData
+        });
     } catch (error) {
-        console.error("[getIndicators] Error:", error.message);
-        if (indicatorCache.data) {
-            const { q } = req.query;
-            const data = q
-                ? indicatorCache.data.filter((vall) => vall?.label == q)
-                : indicatorCache.data;
-            return res.json({
-                statusCode: 200,
-                message: 'Indicators fetched successfully from cache',
-                query: q,
-                data,
-                stale: true
-            });
-        }
-        const statusCode = isDbAcquireTimeout(error) ? 503 : 500;
-        return res.status(statusCode).json({
-            statusCode,
+        console.error('[getIndicators] Error:', error.message);
+        const fallbackList = indicatorCache.data || indicatorTree.getAllIndicators().map((ind, idx) => ({
+            id: String(idx + 1),
+            label: ind.name,
+            slug: ind.id,
+            value: 14,
+            config: ind.defaultParams || {}
+        }));
+
+        const page = Math.max(1, parseInt(req.query?.page ?? req.body?.page ?? 1, 10) || 1);
+        const limit = Math.max(1, parseInt(req.query?.limit ?? req.body?.limit ?? 50, 10) || 50);
+        const total = fallbackList.length;
+        const totalPages = Math.ceil(total / limit) || 1;
+        const paginatedData = fallbackList.slice((page - 1) * limit, page * limit);
+
+        return res.json({
+            statusCode: 200,
+            success: true,
+            message: 'Indicators fetched successfully from cache',
+            page,
+            limit,
+            total,
+            totalPages,
+            hasMore: page < totalPages,
+            data: paginatedData,
+            stale: true
+        });
+    }
+};
+
+/**
+ * High-performance search API for indicators.
+ * Uses In-Memory Index to eliminate DB load during keystroke searches.
+ */
+const searchIndicators = async (req, res) => {
+    try {
+        const q = String(req.query?.q ?? req.body?.q ?? req.query?.search ?? req.body?.search ?? '').trim();
+        const category = String(req.query?.category ?? req.body?.category ?? '').trim();
+        const page = Math.max(1, parseInt(req.query?.page ?? req.body?.page ?? 1, 10) || 1);
+        const limit = Math.max(1, parseInt(req.query?.limit ?? req.body?.limit ?? req.query?.pageSize ?? req.body?.pageSize ?? 50, 10) || 50);
+
+        const result = await indicatorSearchService.search({
+            q,
+            category,
+            page,
+            limit
+        });
+
+        return res.json({
+            statusCode: 200,
+            success: true,
+            message: 'Search results fetched successfully',
+            ...result
+        });
+    } catch (error) {
+        console.error('[searchIndicators] Error:', error.message);
+        return res.status(500).json({
+            statusCode: 500,
             success: false,
-            message: isDbAcquireTimeout(error)
-                ? 'Database is busy. Please retry in a moment.'
-                : 'Unable to fetch indicators',
+            message: 'Unable to search indicators',
             error: error.message
         });
     }
-}
+};
 
 const orderDispatch = async (req, res) => {
     try {
@@ -1783,6 +1847,7 @@ module.exports = {
     updateIndicator,
     getTimeFrames,
     getIndicators,
+    searchIndicators,
     orderDispatch,
     fetchOrders,
     getOptionsChain

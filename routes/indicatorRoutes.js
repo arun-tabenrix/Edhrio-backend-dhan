@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+
 const { calculateSSLHybrid } = require('../Indicators/ssl-hybrid');
 const { calculateIndicatorDetailsResponse } = require('../services/socket');
 const { logSmaRibbonIndicatorResponse } = require('../services/smaRibbonResponseLogger');
