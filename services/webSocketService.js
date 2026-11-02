@@ -227,8 +227,8 @@ function formatDhanTick(data) {
     let symbol = store.tokenToName[securityId] || securityId;
     let exchange = store.tokenToExchange[securityId] || "NSE";
 
-    const indexConfig = isExplicitIndex 
-        ? findIndexConfig(securityId) 
+    const indexConfig = isExplicitIndex
+        ? findIndexConfig(securityId)
         : (exchange === "IDX_I" ? findIndexConfig(securityId) : null);
 
     if (indexConfig && (isExplicitIndex || exchange === "IDX_I")) {
@@ -436,6 +436,11 @@ async function startWebSocketConnection(loginData, io) {
                 const formatted = formatDhanTick(tick);
                 if (!formatted) return;
 
+                if (!store.lastTickLogAt || Date.now() - store.lastTickLogAt >= 2000) {
+                    store.lastTickLogAt = Date.now();
+                    console.log(`[WebSocket Live Feed] ${formatted.symbol} (${formatted.exchange}) | LTP: ₹${formatted.last_traded_price} | Vol: ${formatted.volume}`);
+                }
+
                 const rawToken = tick.securityId ? String(tick.securityId).trim() : null;
                 if (!global.__diag14Init) {
                     global.__diag14Init = true;
@@ -586,7 +591,7 @@ async function startWebSocketConnection(loginData, io) {
         );
 
         store.wsClient = wsClient;
-        store.wsConnected = true;
+        await wsClient.connect();
     })();
 
     try {
@@ -654,7 +659,7 @@ async function manageWebSocket(loginData, io) {
         } else if (!open && !hasClient) {
             if (!store.wsLastClosedLogAt || now - store.wsLastClosedLogAt > 600000) {
                 store.wsLastClosedLogAt = now;
-                console.log("[MarketMonitor] 🌙 Market is currently CLOSED (Weekend / Off-Hours). WebSocket connection is dormant.");
+                console.log("[MarketMonitor] Market is currently CLOSED (Weekend / Off-Hours). WebSocket connection is dormant.");
             }
         } else if (open && hasClient) {
             if (!store.subscriptions) {
@@ -666,7 +671,7 @@ async function manageWebSocket(loginData, io) {
             const DEAD_CONNECTION_THRESHOLD_MS = 90000;
 
             if (lastTick > 0 && tickAgeMs > DEAD_CONNECTION_THRESHOLD_MS) {
-                console.warn(`[MarketMonitor] ⚠️ No tick received for ${Math.round(tickAgeMs / 1000)}s. Dhan WebSocket appears DEAD. Forcing reconnect...`);
+                console.warn(`[MarketMonitor] No tick received for ${Math.round(tickAgeMs / 1000)}s. Dhan WebSocket appears DEAD. Forcing reconnect...`);
                 try {
                     if (store.wsClient.close) store.wsClient.close();
                 } catch (e) { }
