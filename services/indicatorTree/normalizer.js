@@ -62,6 +62,18 @@ function normalizeParams(options = {}) {
   };
 }
 
+const timeFormatCache = new Map();
+const dtfInstance = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  hour12: false,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit'
+});
+
 /**
  * Standardizes time and datetime across candle rows.
  */
@@ -71,16 +83,19 @@ function formatTimeFields(timeValue) {
   if (ms < 100000000000) ms *= 1000; // seconds to ms
 
   const sec = Math.floor(ms / 1000);
-  const dt = new Date(ms);
-  const datetime = dt.toLocaleString('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    hour12: false,
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-    day: '2-digit', month: '2-digit', year: 'numeric'
-  });
-  const isoDate = dt.toISOString().split('T')[0];
+  const cached = timeFormatCache.get(sec);
+  if (cached) return cached;
 
-  return { time: sec, datetime, isoDate };
+  const dt = new Date(ms);
+  const datetime = dtfInstance.format(dt);
+  const isoDate = dt.toISOString().split('T')[0];
+  const res = { time: sec, datetime, isoDate };
+
+  if (timeFormatCache.size > 200000) {
+    timeFormatCache.clear();
+  }
+  timeFormatCache.set(sec, res);
+  return res;
 }
 
 /**
@@ -95,14 +110,33 @@ function expandPivotBuckets(candles = [], pivotResults = []) {
     }));
   }
 
+  // If pivotResults is already 1-to-1 array aligned with candles (e.g. Camarilla)
+  if (pivotResults.length === candles.length && (pivotResults[0].R1 !== undefined || pivotResults[0].P !== undefined || pivotResults[0].R4 !== undefined)) {
+    return candles.map((c, i) => {
+      const row = pivotResults[i] || {};
+      const copy = { ...row };
+      delete copy.time;
+      delete copy.timestamp;
+      delete copy.datetime;
+      delete copy.isoDate;
+      return {
+        ...formatTimeFields(c.time || c.timestamp),
+        ...copy
+      };
+    });
+  }
+
   return candles.map(c => {
-    const cTime = typeof c.time === 'number' ? c.time : Math.floor(new Date(c.time || c.timestamp).getTime() / 1000);
+    let cTime = typeof c.time === 'number' ? c.time : Math.floor(new Date(c.time || c.timestamp).getTime() / 1000);
+    if (cTime > 100000000000) cTime = Math.floor(cTime / 1000);
     let activePivot = null;
 
     for (let i = 0; i < pivotResults.length; i++) {
       const p = pivotResults[i];
-      const pStart = typeof p.periodStart === 'number' ? p.periodStart : Math.floor(new Date(p.periodStart).getTime() / 1000);
-      const pEnd = typeof p.periodEnd === 'number' ? p.periodEnd : Math.floor(new Date(p.periodEnd).getTime() / 1000);
+      let pStart = typeof p.periodStart === 'number' ? p.periodStart : Math.floor(new Date(p.periodStart).getTime() / 1000);
+      let pEnd = typeof p.periodEnd === 'number' ? p.periodEnd : Math.floor(new Date(p.periodEnd).getTime() / 1000);
+      if (pStart > 100000000000) pStart = Math.floor(pStart / 1000);
+      if (pEnd > 100000000000) pEnd = Math.floor(pEnd / 1000);
 
       if (cTime >= pStart && cTime <= pEnd) {
         activePivot = p;
@@ -155,4 +189,3 @@ module.exports = {
   expandPivotBuckets,
   normalizeOutputRows
 };
-

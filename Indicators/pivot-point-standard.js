@@ -5,10 +5,11 @@ function calculatePivotPoints(candles, options = {}) {
 
     if (!candles || candles.length === 0) return [];
 
-    // ---- 1️⃣ Group candles by timeframe ----
+    // ---- Group candles by timeframe ----
 
     function getPeriodKey(date) {
-        const d = new Date(date);
+        let ms = typeof date === 'number' && date < 100000000000 ? date * 1000 : new Date(date).getTime();
+        const d = new Date(ms);
 
         if (timeframe === "Daily")
             return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -35,7 +36,7 @@ function calculatePivotPoints(candles, options = {}) {
 
     const keys = Object.keys(groups).sort();
 
-    // ---- 2️⃣ Calculate pivots for each completed period ----
+    // ---- Calculate pivots for each completed period ----
 
     for (let i = 1; i < keys.length; i++) {
 
@@ -147,7 +148,7 @@ function computeLevels(type, high, low, close, open) {
 
 // Example Usage
 
-module.exports={calculatePivotPoints};
+module.exports = { calculatePivotPoints };
 // const pivots = calculatePivotPoints(candles, {
 //     type: "Traditional",
 //     timeframe: "Daily"

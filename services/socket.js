@@ -2397,14 +2397,22 @@ function appendLiveIndicatorMovingAverageFields(target, source = {}, config = {}
     if (maType === "None" && !hasSmoothing) return target;
 
     const smoothingRaw = getIndicatorField(source, "smoothingMA");
-    target.smoothingMa = (smoothingRaw !== null && smoothingRaw !== undefined && Number.isFinite(Number(smoothingRaw))) ? Number(smoothingRaw) : null;
+    const smoothingVal = (smoothingRaw !== null && smoothingRaw !== undefined && Number.isFinite(Number(smoothingRaw))) ? Number(smoothingRaw) : null;
+    target.smoothingMa = smoothingVal;
+    target.smoothingMA = smoothingVal;
 
     const bbUpperRaw = getIndicatorField(source, "bbUpper");
     const bbLowerRaw = getIndicatorField(source, "bbLower");
 
     if (maType === "SMA + Bollinger Bands" || (bbUpperRaw !== undefined && bbLowerRaw !== undefined)) {
-        target.bbupper = (bbUpperRaw !== null && bbUpperRaw !== undefined && Number.isFinite(Number(bbUpperRaw))) ? Number(bbUpperRaw) : null;
-        target.bblower = (bbLowerRaw !== null && bbLowerRaw !== undefined && Number.isFinite(Number(bbLowerRaw))) ? Number(bbLowerRaw) : null;
+        const bbUpperVal = (bbUpperRaw !== null && bbUpperRaw !== undefined && Number.isFinite(Number(bbUpperRaw))) ? Number(bbUpperRaw) : null;
+        const bbLowerVal = (bbLowerRaw !== null && bbLowerRaw !== undefined && Number.isFinite(Number(bbLowerRaw))) ? Number(bbLowerRaw) : null;
+        target.bbupper = bbUpperVal;
+        target.bbUpper = bbUpperVal;
+        target.bbUpperBand = bbUpperVal;
+        target.bblower = bbLowerVal;
+        target.bbLower = bbLowerVal;
+        target.bbLowerBand = bbLowerVal;
     }
 
     return target;
@@ -2614,6 +2622,73 @@ function bumpLiveIndicatorRequestVersion(socket, streamKey) {
 
 function isLatestLiveIndicatorRequest(socket, streamKey, version) {
     return Number(socket.data.liveIndicatorRequestVersions?.get(streamKey) || 0) === version;
+}
+
+const indicatorConfigCache = new Map();
+
+function saveIndicatorConfig(socketId, payload = {}) {
+    if (!payload || typeof payload !== "object") return;
+    const normalized = normalizeIndicatorPayload(payload);
+    const targetId = normalized.id || normalized.requestId || normalized.instance_id || normalized.instanceId || normalized.indicatorId || null;
+    const symbol = String(normalized.symbol || "").toUpperCase();
+    const type = String(normalized.type || normalized.indicator || "").toUpperCase();
+    const intervalMap = {
+        "1": "ONE_MINUTE", "1m": "ONE_MINUTE", "one_minute": "ONE_MINUTE",
+        "3": "THREE_MINUTE", "3m": "THREE_MINUTE", "three_minute": "THREE_MINUTE",
+        "5": "FIVE_MINUTE", "5m": "FIVE_MINUTE", "five_minute": "FIVE_MINUTE",
+        "10": "TEN_MINUTE", "10m": "TEN_MINUTE", "ten_minute": "TEN_MINUTE",
+        "15": "FIFTEEN_MINUTE", "15m": "FIFTEEN_MINUTE", "fifteen_minute": "FIFTEEN_MINUTE",
+        "30": "THIRTY_MINUTE", "30m": "THIRTY_MINUTE", "thirty_minute": "THIRTY_MINUTE",
+        "60": "ONE_HOUR", "1h": "ONE_HOUR", "one_hour": "ONE_HOUR",
+        "day": "ONE_DAY", "1d": "ONE_DAY", "d": "ONE_DAY", "one_day": "ONE_DAY"
+    };
+    const finalInterval = intervalMap[String(normalized.interval || "").toLowerCase()] || normalized.interval || "ONE_MINUTE";
+
+    const configToStore = { ...normalized, ...(normalized.body || {}) };
+    delete configToStore.candles;
+    delete configToStore.data;
+    delete configToStore.rows;
+
+    if (indicatorConfigCache.size > 2000) {
+        const firstKey = indicatorConfigCache.keys().next().value;
+        indicatorConfigCache.delete(firstKey);
+    }
+
+    if (targetId) {
+        if (socketId) indicatorConfigCache.set(`${socketId}::${targetId}`, configToStore);
+        indicatorConfigCache.set(`id::${targetId}`, configToStore);
+    }
+    if (symbol && type) {
+        if (socketId) {
+            indicatorConfigCache.set(`${socketId}::${symbol}::${type}::${finalInterval}`, configToStore);
+            indicatorConfigCache.set(`${socketId}::${symbol}::${type}`, configToStore);
+        }
+        indicatorConfigCache.set(`global::${symbol}::${type}::${finalInterval}`, configToStore);
+        indicatorConfigCache.set(`global::${symbol}::${type}`, configToStore);
+    }
+}
+
+function getSavedIndicatorConfig(socketId, targetId, symbol, type, interval) {
+    const sym = String(symbol || "").toUpperCase();
+    const t = String(type || "").toUpperCase();
+    const intv = String(interval || "").toUpperCase();
+
+    if (socketId && targetId && indicatorConfigCache.has(`${socketId}::${targetId}`)) {
+        return indicatorConfigCache.get(`${socketId}::${targetId}`);
+    }
+    if (targetId && indicatorConfigCache.has(`id::${targetId}`)) {
+        return indicatorConfigCache.get(`id::${targetId}`);
+    }
+    if (socketId && sym && t && intv && indicatorConfigCache.has(`${socketId}::${sym}::${t}::${intv}`)) {
+        return indicatorConfigCache.get(`${socketId}::${sym}::${t}::${intv}`);
+    }
+    if (sym && t && intv && indicatorConfigCache.has(`global::${sym}::${t}::${intv}`)) {
+        return indicatorConfigCache.get(`global::${sym}::${t}::${intv}`);
+    }
+    if (sym && t && indicatorConfigCache.has(`global::${sym}::${t}`)) {
+        return indicatorConfigCache.get(`global::${sym}::${t}`);
+    }
+    return {};
 }
 
 function clearMatchingLiveIndicatorSubscriptions(socketId, symbol, type, interval, requestId = null) {
@@ -4211,6 +4286,7 @@ const connectSocket = (server) => {
         });
 
         socket.on(EVENTS.GET_INDICATOR_DETAILS, async (payload = {}) => {
+            saveIndicatorConfig(socket.id, payload);
             let indicatorPayload = payload;
             try {
                 const normalizedPayload = normalizeIndicatorPayload(payload);
@@ -4302,6 +4378,15 @@ const connectSocket = (server) => {
                     const normalizedPayload = normalizeIndicatorPayload(payload);
                     const batchRequestId = normalizedPayload.batchRequestId || null;
                     const requests = getBatchIndicatorRequests(normalizedPayload);
+                    requests.forEach((req) => {
+                        saveIndicatorConfig(socket.id, {
+                            ...normalizedPayload,
+                            ...req,
+                            symbol: normalizedPayload.symbol,
+                            interval: normalizedPayload.interval,
+                            exchange: normalizedPayload.exchange
+                        });
+                    });
 
                     if (!normalizedPayload.symbol) {
                         throw new Error("Symbol missing");
@@ -4362,7 +4447,10 @@ const connectSocket = (server) => {
 
         //THIS IS USED FOR LIVE EXACT CURRENT DATE INDICATGOR PLOTTING
         socket.on(EVENTS.GET_LIVE_INDICATOR, async (payload) => {
-            const requestPayload = normalizeIndicatorPayload(payload);
+            const incomingPayload = normalizeIndicatorPayload(payload);
+            const targetId = incomingPayload.id || incomingPayload.requestId || incomingPayload.instance_id || incomingPayload.instanceId || incomingPayload.indicatorId || null;
+            const savedConfig = getSavedIndicatorConfig(socket.id, targetId, incomingPayload.symbol, incomingPayload.type, incomingPayload.interval);
+            const requestPayload = { ...savedConfig, ...incomingPayload, ...(incomingPayload.body || {}) };
             console.log(`[Socket] Received GET_LIVE_INDICATOR request for:`, requestPayload);
             socket.data.liveIndicatorInFlight = socket.data.liveIndicatorInFlight || new Map();
             const liveIndicatorRequestKey = JSON.stringify({
@@ -4537,7 +4625,7 @@ const connectSocket = (server) => {
                     throw new Error(`Insufficient data for ${symbol}. Got ${candles.length} candles.`);
                 }
 
-                const configPayload = { ...requestPayload, ...(requestPayload.body || {}) };
+                const configPayload = { ...savedConfig, ...requestPayload, ...(requestPayload.body || {}) };
                 const liveIndicatorState = await waitForLiveIndicatorTick({
                     symbol: uSym,
                     token: finalToken,
@@ -4708,7 +4796,8 @@ const connectSocket = (server) => {
                     const reqId = targetId || JSON.stringify(requestPayload.body || requestPayload.length || 'default');
                     const subKey = `${uSym}_${type}_${finalInterval}_${reqId}`;
                     socketSubs.set(subKey, {
-                        ...requestPayload, // Preserve all parameters (length, source, etc.)
+                        ...configPayload,
+                        ...requestPayload,
                         id: targetId,
                         requestId: targetId,
                         instance_id: targetId,
@@ -4751,6 +4840,7 @@ const connectSocket = (server) => {
         socket.on(EVENTS.UPDATE_INDICATOR, async (payload) => {
             const start = Date.now();
             try {
+                saveIndicatorConfig(socket.id, payload);
                 const requestPayload = normalizeIndicatorPayload(payload);
                 const { symbol, type, interval, exchange } = requestPayload;
                 if (!symbol || !type) throw new Error("Symbol and type are required");
@@ -5327,6 +5417,11 @@ const connectSocket = (server) => {
             const store = require('./marketStore');
             console.log(`[Socket] Client disconnected: ${socket.id} reason=${reason}`);
             store.indicatorSubscriptions.delete(socket.id);
+            for (const key of indicatorConfigCache.keys()) {
+                if (key.startsWith(`${socket.id}::`)) {
+                    indicatorConfigCache.delete(key);
+                }
+            }
             const activeSymbols = socketToLiveSymbols.get(socket.id);
             if (activeSymbols) {
                 for (const cleanSymbol of [...activeSymbols]) {

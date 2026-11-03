@@ -11,7 +11,7 @@ function calculateFixedRangeVolumeProfile(candles, options) {
         throw new Error("Invalid range selected.");
     }
 
-    // --- 1️⃣ Determine Range High & Low ---
+    // --- Determine Range High & Low ---
     let rangeHigh = -Infinity;
     let rangeLow = Infinity;
 
@@ -23,7 +23,7 @@ function calculateFixedRangeVolumeProfile(candles, options) {
     const totalRange = rangeHigh - rangeLow;
     const rowHeight = totalRange / rows;
 
-    // --- 2️⃣ Create Profile Buckets ---
+    // --- Create Profile Buckets ---
     const profile = [];
 
     for (let r = 0; r < rows; r++) {
@@ -34,7 +34,7 @@ function calculateFixedRangeVolumeProfile(candles, options) {
         });
     }
 
-    // --- 3️⃣ Distribute Candle Volume ---
+    // --- Distribute Candle Volume ---
     for (let i = from; i <= to; i++) {
 
         const candle = candles[i];
@@ -59,7 +59,7 @@ function calculateFixedRangeVolumeProfile(candles, options) {
         }
     }
 
-    // --- 4️⃣ Find POC ---
+    // --- Find POC ---
     let pocRow = profile[0];
 
     for (let r = 1; r < rows; r++) {
@@ -70,7 +70,7 @@ function calculateFixedRangeVolumeProfile(candles, options) {
 
     const poc = (pocRow.priceLow + pocRow.priceHigh) / 2;
 
-    // --- 5️⃣ Calculate Value Area ---
+    // --- Calculate Value Area ---
     const totalVolume = profile.reduce((sum, r) => sum + r.volume, 0);
     const targetVolume = totalVolume * valueAreaPercent;
 
@@ -92,7 +92,7 @@ function calculateFixedRangeVolumeProfile(candles, options) {
     const rangeTime = candles[to].time;
 
     return {
-        ...candles[i],
+        ...(candles[to] || {}),
         time: rangeTime,
         value: poc,   // main chart value
         poc,

@@ -30,7 +30,8 @@
     "predict:manual": "node services/prediction_engine/send_predictions.js",
     "fetch-bosch": "node fetch_boschltd_csv.js",
     "fetch-dalbharat-dec": "node fetch_dalbharat_dec2025.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "export:indicators": "node scripts/calculate_indicators_to_csv.js"
   },
   "keywords": [],
   "author": "",

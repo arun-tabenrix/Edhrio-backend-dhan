@@ -6,7 +6,8 @@ function calculateWoodiePivots(candles, options = {}) {
     // -------- 1️⃣ Group candles by timeframe --------
 
     function getPeriodKey(date) {
-        const d = new Date(date);
+        let ms = typeof date === 'number' && date < 100000000000 ? date * 1000 : new Date(date).getTime();
+        const d = new Date(ms);
 
         if (timeframe === "Daily")
             return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
