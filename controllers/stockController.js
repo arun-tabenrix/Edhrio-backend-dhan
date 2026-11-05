@@ -1823,7 +1823,49 @@ function checkSmaConditions(df, lookback = 3) {
     return { trend: null, setup: null };
 }
 
+// ============================================================
+// 200-LEVEL FULL MARKET DEPTH CONTROLLER
+// ============================================================
+const getDepth200 = async (req, res) => {
+    try {
+        const depthService = require('../services/marketDepthService');
+        const { securityId } = req.params;
+        if (!securityId) {
+            return res.status(400).json({ success: false, message: 'securityId is required' });
+        }
+
+        const data = await depthService.getLatestDepth(securityId);
+        if (!data) {
+            return res.status(404).json({ success: false, message: 'Depth not available for securityId: ' + securityId });
+        }
+        return res.json({ success: true, data });
+    } catch (err) {
+        console.error('[Depth Controller Error]:', err.message);
+        return res.status(500).json({ success: false, error: err.message });
+    }
+};
+
+const getDepth200History = async (req, res) => {
+    try {
+        const depthService = require('../services/marketDepthService');
+        const { securityId } = req.params;
+        const { limit, startTime, endTime } = req.query;
+
+        if (!securityId) {
+            return res.status(400).json({ success: false, message: 'securityId is required' });
+        }
+
+        const data = await depthService.getHistoricalDepth(securityId, { limit, startTime, endTime });
+        return res.json({ success: true, count: data.length, data });
+    } catch (err) {
+        console.error('[Depth History Controller Error]:', err.message);
+        return res.status(500).json({ success: false, error: err.message });
+    }
+};
+
 module.exports = {
+    getDepth200,
+    getDepth200History,
     getStocks,
     getLiveEquity,
     syncLiveEquityToDB,

@@ -2605,12 +2605,13 @@ function buildSmaRibbonDistanceDetailsResponse(response = {}) {
     };
 }
 
-function getLiveIndicatorStreamKey(symbol, type, interval) {
+function getLiveIndicatorStreamKey(symbol, type, interval, requestId = null) {
     return [
         normalizeTickSymbol(symbol),
         String(type || "").toUpperCase(),
-        String(interval || "ONE_MINUTE").toUpperCase()
-    ].join("|");
+        String(interval || "ONE_MINUTE").toUpperCase(),
+        requestId ? String(requestId) : ""
+    ].filter(Boolean).join("|");
 }
 
 function bumpLiveIndicatorRequestVersion(socket, streamKey) {
@@ -3881,8 +3882,8 @@ const connectSocket = (server) => {
                 if ((!rawTick || parseFloat(rawTick.last_traded_price || 0) === 0) && cleanSymbol) {
                     try {
                         const { getAllIndices } = require('./indicesSocketService');
-                        const indexMatch = getAllIndices().find(i => 
-                            i.name === cleanSymbol || 
+                        const indexMatch = getAllIndices().find(i =>
+                            i.name === cleanSymbol ||
                             i.symbol.toUpperCase() === cleanSymbol ||
                             i.name.replace(/\s+/g, '') === cleanSymbol.replace(/\s+/g, '')
                         );
@@ -3904,7 +3905,7 @@ const connectSocket = (server) => {
                                 symbol: indexMatch.name
                             };
                         }
-                    } catch (idxErr) {}
+                    } catch (idxErr) { }
                 }
 
                 // If not in cache and not an index, use database historical candle as fallback
@@ -4451,6 +4452,7 @@ const connectSocket = (server) => {
             const targetId = incomingPayload.id || incomingPayload.requestId || incomingPayload.instance_id || incomingPayload.instanceId || incomingPayload.indicatorId || null;
             const savedConfig = getSavedIndicatorConfig(socket.id, targetId, incomingPayload.symbol, incomingPayload.type, incomingPayload.interval);
             const requestPayload = { ...savedConfig, ...incomingPayload, ...(incomingPayload.body || {}) };
+            const effectiveRequestId = targetId || requestPayload.requestId || requestPayload.id || requestPayload.instance_id || requestPayload.instanceId || requestPayload.indicatorId || null;
             console.log(`[Socket] Received GET_LIVE_INDICATOR request for:`, requestPayload);
             socket.data.liveIndicatorInFlight = socket.data.liveIndicatorInFlight || new Map();
             const liveIndicatorRequestKey = JSON.stringify({
@@ -4460,7 +4462,8 @@ const connectSocket = (server) => {
                 exchange: String(requestPayload?.exchange || "").toUpperCase(),
                 body: requestPayload?.body || null,
                 length: requestPayload?.length || null,
-                id: requestPayload?.id || null
+                id: effectiveRequestId || null,
+                requestId: effectiveRequestId || null
             });
 
             if (socket.data.liveIndicatorInFlight.has(liveIndicatorRequestKey)) {
@@ -4469,6 +4472,10 @@ const connectSocket = (server) => {
                     const cachedLiveIndicatorPayload = await socket.data.liveIndicatorInFlight.get(liveIndicatorRequestKey);
                     socket.emit(EVENTS.LIVE_INDICATOR_RESPONSE, {
                         ...cachedLiveIndicatorPayload,
+                        requestId: effectiveRequestId,
+                        instance_id: effectiveRequestId,
+                        id: effectiveRequestId,
+                        // indicatorId: effectiveRequestId,
                         coalesced: true
                     });
                 } catch (err) {
@@ -4476,6 +4483,10 @@ const connectSocket = (server) => {
                         success: false,
                         symbol: requestPayload?.symbol || null,
                         type: requestPayload?.type || null,
+                        requestId: effectiveRequestId,
+                        instance_id: effectiveRequestId,
+                        id: effectiveRequestId,
+                        // indicatorId: effectiveRequestId,
                         error: err.message,
                         data: []
                     });
@@ -4509,9 +4520,9 @@ const connectSocket = (server) => {
                 const uSym = symbol.toUpperCase();
                 const isCommodity = uSym === "GOLD" || uSym === "SILVER";
                 let finalExchange = (exchange || (isCommodity ? "MCX" : "NSE")).toUpperCase();
-                liveIndicatorStreamKey = getLiveIndicatorStreamKey(uSym, type, finalInterval);
+                const reqId = effectiveRequestId || null;
+                liveIndicatorStreamKey = getLiveIndicatorStreamKey(uSym, type, finalInterval, reqId);
                 liveIndicatorRequestVersion = bumpLiveIndicatorRequestVersion(socket, liveIndicatorStreamKey);
-                const reqId = requestPayload.id || requestPayload.requestId || null;
                 const clearedSubscriptions = clearMatchingLiveIndicatorSubscriptions(socket.id, uSym, type, finalInterval, reqId);
                 if (clearedSubscriptions > 0) {
                     console.log(`[LiveIndicator] Cleared ${clearedSubscriptions} stale subscription(s) for ${uSym} ${type} ${finalInterval} (reqId: ${reqId || 'NONE'})`);
@@ -4761,10 +4772,21 @@ const connectSocket = (server) => {
                         responseData.entryDistance = latest.entryDistance;
                     }
 
+                    if (effectiveRequestId) {
+                        responseData.requestId = effectiveRequestId;
+                        responseData.instance_id = effectiveRequestId;
+                        responseData.id = effectiveRequestId;
+                        // responseData.indicatorId = effectiveRequestId;
+                    }
+
                     const liveIndicatorPayload = {
                         success: true,
                         symbol: uSym,
                         type,
+                        requestId: effectiveRequestId,
+                        instance_id: effectiveRequestId,
+                        id: effectiveRequestId,
+                        // indicatorId: effectiveRequestId,
                         isLive: useAngelLiveResponse,
                         source: useAngelLiveResponse ? "ws" : "database",
                         data: [responseData]
@@ -4782,7 +4804,7 @@ const connectSocket = (server) => {
                         type,
                         symbol: uSym,
                         interval: finalInterval,
-                        requestId: requestPayload.requestId || requestPayload.id || null,
+                        requestId: effectiveRequestId || requestPayload.requestId || requestPayload.id || null,
                     });
                     resolveLiveIndicatorRequest(liveIndicatorPayload);
                     console.log(`[LiveIndicator] Emitted liveIndicatorResponse for ${uSym} ${type}`);
@@ -4792,15 +4814,15 @@ const connectSocket = (server) => {
                         store.indicatorSubscriptions.set(socket.id, new Map());
                     }
                     const socketSubs = store.indicatorSubscriptions.get(socket.id);
-                    const targetId = requestPayload.id || requestPayload.requestId || requestPayload.instance_id || requestPayload.instanceId || requestPayload.indicatorId || null;
-                    const reqId = targetId || JSON.stringify(requestPayload.body || requestPayload.length || 'default');
-                    const subKey = `${uSym}_${type}_${finalInterval}_${reqId}`;
+                    const subReqId = effectiveRequestId || JSON.stringify(requestPayload.body || requestPayload.length || 'default');
+                    const subKey = `${uSym}_${type}_${finalInterval}_${subReqId}`;
                     socketSubs.set(subKey, {
                         ...configPayload,
                         ...requestPayload,
-                        id: targetId,
-                        requestId: targetId,
-                        instance_id: targetId,
+                        id: effectiveRequestId,
+                        requestId: effectiveRequestId,
+                        instance_id: effectiveRequestId,
+                        indicatorId: effectiveRequestId,
                         symbol: uSym,
                         token: finalToken,
                         type,
@@ -4817,6 +4839,10 @@ const connectSocket = (server) => {
                     success: false,
                     symbol: requestPayload?.symbol || null,
                     type: requestPayload?.type || null,
+                    requestId: effectiveRequestId,
+                    instance_id: effectiveRequestId,
+                    id: effectiveRequestId,
+                    // indicatorId: effectiveRequestId,
                     error: err.message,
                     data: []
                 };
@@ -5181,7 +5207,11 @@ const connectSocket = (server) => {
                     message: "Indicator parameters updated",
                     data: filteredResults,
                     type,
-                    symbol: uSym
+                    symbol: uSym,
+                    requestId: targetId,
+                    instance_id: targetId,
+                    id: targetId,
+                    // indicatorId: targetId
                 };
                 logSmaRibbonIndicatorResponse(responseData, {
                     event: EVENTS.UPDATE_INDICATOR_RESPONSE,
@@ -5412,10 +5442,69 @@ const connectSocket = (server) => {
             }
         });
 
+        // --- 6.5 200-LEVEL FULL MARKET DEPTH EVENTS ---
+        socket.on(EVENTS.SUBSCRIBE_DEPTH_200, async (payload = {}) => {
+            try {
+                const depthService = require('./marketDepthService');
+                const { securityId, exchangeSegment = 'NSE_EQ', symbol } = payload;
+                if (!securityId) {
+                    return socket.emit(EVENTS.DEPTH_200_ERROR, { message: 'securityId is required' });
+                }
+
+                const roomName = `depth_200_${securityId}`;
+                socket.join(roomName);
+
+                // Register subscriber and lazy-connect Dhan upstream
+                depthService.addDepthSubscriber(securityId, socket.id, exchangeSegment, symbol);
+
+                // Send immediate snapshot from L1 cache / DB
+                const snapshot = await depthService.getLatestDepth(securityId);
+                if (snapshot) {
+                    socket.emit(EVENTS.DEPTH_200_SNAPSHOT, snapshot);
+                }
+            } catch (err) {
+                console.error('[Socket Depth 200] Subscribe Error:', err.message);
+                socket.emit(EVENTS.DEPTH_200_ERROR, { message: err.message });
+            }
+        });
+
+        socket.on(EVENTS.UNSUBSCRIBE_DEPTH_200, (payload = {}) => {
+            try {
+                const depthService = require('./marketDepthService');
+                const { securityId } = payload;
+                if (!securityId) return;
+
+                const roomName = `depth_200_${securityId}`;
+                socket.leave(roomName);
+                depthService.removeDepthSubscriber(securityId, socket.id);
+            } catch (err) {
+                console.error('[Socket Depth 200] Unsubscribe Error:', err.message);
+            }
+        });
+
+        socket.on(EVENTS.GET_DEPTH_200_SNAPSHOT, async (payload = {}) => {
+            try {
+                const depthService = require('./marketDepthService');
+                const { securityId } = payload;
+                if (!securityId) {
+                    return socket.emit(EVENTS.DEPTH_200_ERROR, { message: 'securityId is required' });
+                }
+
+                const snapshot = await depthService.getLatestDepth(securityId);
+                socket.emit(EVENTS.DEPTH_200_SNAPSHOT, snapshot || { message: 'No depth snapshot found yet', securityId });
+            } catch (err) {
+                socket.emit(EVENTS.DEPTH_200_ERROR, { message: err.message });
+            }
+        });
+
         // --- 7. CLEANUP ---
         socket.on("disconnect", (reason) => {
             const store = require('./marketStore');
             console.log(`[Socket] Client disconnected: ${socket.id} reason=${reason}`);
+            try {
+                const depthService = require('./marketDepthService');
+                depthService.handleClientDisconnect(socket.id);
+            } catch (_) {}
             store.indicatorSubscriptions.delete(socket.id);
             for (const key of indicatorConfigCache.keys()) {
                 if (key.startsWith(`${socket.id}::`)) {
@@ -5771,10 +5860,22 @@ const handleIndicatorBroadcast = async (tick) => {
                             delete livePushData[sub.type.toUpperCase()];
                         }
 
+                        const subId = sub.id || sub.requestId || sub.instance_id || sub.instanceId || sub.indicatorId || null;
+                        if (subId) {
+                            livePushData.requestId = subId;
+                            livePushData.instance_id = subId;
+                            livePushData.id = subId;
+                            livePushData.indicatorId = subId;
+                        }
+
                         const livePushPayload = {
                             success: true,
                             symbol: sub.symbol,
                             type: sub.type,
+                            requestId: subId,
+                            instance_id: subId,
+                            id: subId,
+                            // indicatorId: subId,
                             isLivePush: true,
                             isLive: true,
                             source: "ws",
@@ -5787,7 +5888,7 @@ const handleIndicatorBroadcast = async (tick) => {
                             type: sub.type,
                             symbol: sub.symbol,
                             interval: sub.interval,
-                            requestId: sub.id || null,
+                            requestId: subId || sub.id || null,
                         });
                         const emittedAt = Date.now();
                         sub.lastIntervalBucket = currentIntervalBucket;

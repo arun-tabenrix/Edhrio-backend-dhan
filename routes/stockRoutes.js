@@ -35,4 +35,8 @@ router.get("/getFormattedOptionChain", stockController.getFormattedOptionChain);
 router.post("/dispatchOrder", verifyToken, angelAuthMiddleware, stockController.orderDispatch); // New route for order dispatching  
 router.get("/orders", verifyToken, stockController.fetchOrders); // Fetch all orders for a user
 
+// 200-Level Full Market Depth Routes
+router.get("/depth/200/:securityId", stockController.getDepth200);
+router.get("/depth/200/:securityId/history", stockController.getDepth200History);
+
 module.exports = router;

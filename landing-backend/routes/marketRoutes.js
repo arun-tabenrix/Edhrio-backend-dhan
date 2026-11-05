@@ -130,21 +130,21 @@ router.get('/movers', async (req, res) => {
 
 /**
  * GET /api/market/company-info/:securityId
- * PURE READ-ONLY: Always serves existing company fundamentals from local DB.
- * Never clears or mutates on repeated calls.
+ * Fast DB cache delivery with support for on-demand ?refresh=true or periodic background sync.
  */
 router.get('/company-info/:securityId', async (req, res) => {
     try {
         const { securityId } = req.params;
         const key = `company_info_${securityId}`;
+        const forceRefresh = req.query.refresh === 'true' || req.query.force === 'true';
 
         const result = await db.query(
             `SELECT payload, "updatedAt" FROM landing_market_cache WHERE key = $1`,
             [key]
         );
 
-        // Always return existing data if already present in database
-        if (result.rows.length > 0) {
+        // Return existing data if present in database and not explicitly forcing a refresh
+        if (result.rows.length > 0 && !forceRefresh) {
             return res.json({
                 success: true,
                 securityId,
@@ -153,8 +153,9 @@ router.get('/company-info/:securityId', async (req, res) => {
             });
         }
 
-        // Fetch once only if this stock has never been fetched before
-        const internalRes = await fetchInternalJson(`/api/public/company-info/${securityId}`);
+        // Fetch fresh data if missing from DB or if forceRefresh is requested
+        const queryParam = forceRefresh ? '?refresh=true' : '';
+        const internalRes = await fetchInternalJson(`/api/public/company-info/${securityId}${queryParam}`);
         if (internalRes && internalRes.success && internalRes.data) {
             await saveCacheToDb(key, internalRes.data);
             const dataObj = internalRes.data;
@@ -169,6 +170,17 @@ router.get('/company-info/:securityId', async (req, res) => {
                 securityId,
                 updatedAt: new Date().toISOString(),
                 data: internalRes.data
+            });
+        }
+
+        // Graceful fallback: If forceRefresh was requested but upstream fetch failed, return existing cached data
+        if (result.rows.length > 0) {
+            return res.json({
+                success: true,
+                securityId,
+                updatedAt: result.rows[0].updatedAt,
+                data: result.rows[0].payload,
+                stale: true
             });
         }
 

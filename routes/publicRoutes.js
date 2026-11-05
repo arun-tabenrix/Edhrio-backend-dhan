@@ -52,7 +52,8 @@ router.get('/movers', (req, res) => {
 router.get('/company-info/:securityId', async (req, res) => {
     try {
         const { securityId } = req.params;
-        const data = await getOrFetchCompanyInfo(securityId);
+        const forceRefresh = req.query.refresh === 'true' || req.query.force === 'true';
+        const data = await getOrFetchCompanyInfo(securityId, forceRefresh);
         res.json({
             success: true,
             securityId,

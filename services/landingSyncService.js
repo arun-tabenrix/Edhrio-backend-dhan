@@ -281,7 +281,7 @@ function resolveStockMetadata(identifier) {
  * 3. Fetch Company Info (On-demand with 24-hour cache and resilient fallback)
  * Works dynamically with both token (e.g. '11703') and symbol (e.g. 'ALKEM').
  */
-async function getOrFetchCompanyInfo(securityId) {
+async function getOrFetchCompanyInfo(securityId, forceRefresh = false) {
     if (!securityId) return null;
 
     const stockMeta = resolveStockMetadata(securityId);
@@ -291,7 +291,7 @@ async function getOrFetchCompanyInfo(securityId) {
     try {
         // 1. Check in-memory RAM cache first
         const cached = getCache(tokenKey) || getCache(symbolKey);
-        if (cached) {
+        if (cached && !forceRefresh) {
             const ageMs = Date.now() - new Date(cached.updatedAt).getTime();
             const twentyFourHours = 24 * 60 * 60 * 1000;
             if (ageMs < twentyFourHours) {

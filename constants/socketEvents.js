@@ -22,6 +22,11 @@ module.exports = {
     UPDATE_INDICATOR: "updateIndicator",            // Request dynamic indicator values
     GET_BACKTEST_DASHBOARD: "getBacktestDashboard", // Request backtest metrics
     
+    // --- 200-LEVEL FULL MARKET DEPTH EVENTS ---
+    SUBSCRIBE_DEPTH_200: "subscribeDepth200",       // Client subscribes to live 200-level depth
+    UNSUBSCRIBE_DEPTH_200: "unsubscribeDepth200",   // Client unsubscribes from 200-level depth
+    GET_DEPTH_200_SNAPSHOT: "getDepth200Snapshot", // Client requests on-demand depth snapshot
+    
     // --- OUTPUT EVENTS (Server to Client) ---
     BACKTEST_DASHBOARD_RESPONSE: "backtestDashboardResponse",
     UPDATE_INDICATOR_RESPONSE: "updateIndicatorResponse",
@@ -66,5 +71,10 @@ module.exports = {
     // --- AI PREDICTION EVENTS ---
     AI_PREDICTION_STATUS: "aiPredictionStatus",     // Emits overall progress of the 09:21 AI job
     AI_PREDICTION_RESULT: "aiPredictionResult",     // Emits each symbol's prediction API outcome
-    AI_TRADE_SIGNAL: "aiTradeSignal"                // Emits immediately when a valid trade signal is found
+    AI_TRADE_SIGNAL: "aiTradeSignal",
+
+    // --- 200-LEVEL FULL MARKET DEPTH RESPONSES ---
+    DEPTH_200_UPDATE: "depth200Update",             // Real-time streaming 200-level depth update
+    DEPTH_200_SNAPSHOT: "depth200Snapshot",         // Initial / on-demand depth snapshot
+    DEPTH_200_ERROR: "depth200Error"                // Depth error message                // Emits immediately when a valid trade signal is found
 };

@@ -81,9 +81,10 @@ async function syncLocalMovers() {
     }
 }
 
-async function syncLocalCompanyInfo(securityId) {
-    if (!securityId) return;
-    const res = await fetchInternalJson(`/api/public/company-info/${securityId}`);
+async function syncLocalCompanyInfo(securityId, forceRefresh = false) {
+    if (!securityId) return false;
+    const queryParam = forceRefresh ? '?refresh=true' : '';
+    const res = await fetchInternalJson(`/api/public/company-info/${securityId}${queryParam}`);
     if (res && res.success && res.data) {
         await saveToLocalDb(`company_info_${securityId}`, res.data);
         if (res.data.symbol && res.data.symbol !== securityId) {
@@ -93,6 +94,77 @@ async function syncLocalCompanyInfo(securityId) {
             await saveToLocalDb(`company_info_${res.data.securityId}`, res.data);
         }
         console.log(`[LocalSync] Synced company info (${securityId}) into local database (landing_page).`);
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Full refresh for all cached stocks & active movers across the database.
+ * Batched concurrency ensures we never overwhelm trading backend or Dhan HQ limits.
+ */
+async function syncAllCompanyInfo(forceRefresh = true) {
+    if (isPostMarketRepairBlackout()) {
+        console.log('[LocalSync] Post-market repair blackout active. Skipping company info sync.');
+        return;
+    }
+
+    try {
+        // 1. Gather all existing unique stock IDs stored in landing_market_cache
+        const existingRows = await db.query(`
+            SELECT DISTINCT COALESCE(payload->>'securityId', SUBSTRING(key FROM 14)) AS id
+            FROM landing_market_cache
+            WHERE key LIKE 'company_info_%'
+        `);
+        const stockIds = new Set(existingRows.rows.map(r => r.id).filter(Boolean));
+
+        // 2. Dynamically include any current market movers
+        try {
+            const moversRes = await fetchInternalJson('/api/public/movers');
+            const activeMovers = [
+                ...(moversRes?.data?.gainers || []),
+                ...(moversRes?.data?.losers || []),
+                ...(moversRes?.data?.topVolume || [])
+            ];
+            for (const stock of activeMovers) {
+                const id = stock.token || stock.securityId || stock.symbol;
+                if (id) stockIds.add(String(id));
+            }
+        } catch (e) {
+            // Non-blocking mover fetch
+        }
+
+        if (stockIds.size === 0) {
+            console.log('[LocalSync] No company info records found to sync.');
+            return;
+        }
+
+        console.log(`[LocalSync] Starting scheduled company info sync for ${stockIds.size} stocks (forceRefresh=${forceRefresh})...`);
+
+        const ids = Array.from(stockIds);
+        let updatedCount = 0;
+        const BATCH_SIZE = 5;
+
+        for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+            const batch = ids.slice(i, i + BATCH_SIZE);
+            await Promise.all(batch.map(async (id) => {
+                try {
+                    const ok = await syncLocalCompanyInfo(id, forceRefresh);
+                    if (ok) updatedCount++;
+                } catch (err) {
+                    console.warn(`[LocalSync] Failed syncing company info for ${id}:`, err.message);
+                }
+            }));
+
+            // Small 150ms delay between batches to respect rate limits
+            if (i + BATCH_SIZE < ids.length) {
+                await new Promise(r => setTimeout(r, 150));
+            }
+        }
+
+        console.log(`[LocalSync] Completed company info sync: ${updatedCount}/${ids.length} stocks successfully updated in local DB.`);
+    } catch (err) {
+        console.error('[LocalSync] Error during company info batch sync:', err.message);
     }
 }
 
@@ -100,21 +172,7 @@ async function syncAllLocalData() {
     console.log('[LocalSync] Triggering full local database sync from Trading Engine...');
     await syncLocalNews();
     await syncLocalMovers();
-
-    // Dynamically warm up company info for active market movers (zero static hardcoding)
-    try {
-        const moversRes = await fetchInternalJson('/api/public/movers');
-        const activeMovers = [
-            ...(moversRes?.data?.gainers || []).slice(0, 3),
-            ...(moversRes?.data?.losers || []).slice(0, 3)
-        ];
-        for (const stock of activeMovers) {
-            const id = stock.token || stock.symbol;
-            if (id) await syncLocalCompanyInfo(id);
-        }
-    } catch (e) {
-        // Non-blocking warm-up
-    }
+    await syncAllCompanyInfo(false);
 }
 
 function startLocalLandingSchedulers() {
@@ -130,7 +188,19 @@ function startLocalLandingSchedulers() {
         syncLocalMovers().catch(console.error);
     }, { scheduled: true, timezone: 'Asia/Kolkata' });
 
-    // 3. Initial sync 3 seconds after boot
+    // 3. Pre-market Company Info Sync at 08:30 AM IST (Mon-Fri) before market opens
+    cron.schedule('30 8 * * 1-5', () => {
+        console.log('[LocalSync Cron] Running Pre-Market Company Info sync (08:30 AM IST)...');
+        syncAllCompanyInfo(true).catch(console.error);
+    }, { scheduled: true, timezone: 'Asia/Kolkata' });
+
+    // 4. Post-market Company Info Sync at 04:45 PM IST (Mon-Fri) after market closes & blackout ends (after 4:30 PM)
+    cron.schedule('45 16 * * 1-5', () => {
+        console.log('[LocalSync Cron] Running Post-Market Company Info sync (04:45 PM IST)...');
+        syncAllCompanyInfo(true).catch(console.error);
+    }, { scheduled: true, timezone: 'Asia/Kolkata' });
+
+    // 5. Initial sync 3 seconds after boot
     setTimeout(() => {
         syncAllLocalData().catch(console.error);
     }, 3000);
@@ -140,6 +210,7 @@ module.exports = {
     syncLocalNews,
     syncLocalMovers,
     syncLocalCompanyInfo,
+    syncAllCompanyInfo,
     syncAllLocalData,
     startLocalLandingSchedulers,
     saveToLocalDb
