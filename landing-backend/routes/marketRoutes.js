@@ -131,6 +131,7 @@ router.get('/movers', async (req, res) => {
 /**
  * GET /api/market/company-info/:securityId
  * Fast DB cache delivery with support for on-demand ?refresh=true or periodic background sync.
+ * Immune to cache pollution (never treats empty fallback stubs as valid DB cache).
  */
 router.get('/company-info/:securityId', async (req, res) => {
     try {
@@ -143,8 +144,12 @@ router.get('/company-info/:securityId', async (req, res) => {
             [key]
         );
 
-        // Return existing data if present in database and not explicitly forcing a refresh
-        if (result.rows.length > 0 && !forceRefresh) {
+        // Check if DB already contains genuine rich data (not an empty market_master fallback stub)
+        const isDbRowRich = result.rows[0]?.payload?.source === 'dhan_hq' ||
+            (result.rows[0]?.payload?.data?.CO && result.rows[0].payload.data.CO.MARKET_CAP != null);
+
+        // Return existing data if present in DB, rich, and not forcing refresh
+        if (result.rows.length > 0 && !forceRefresh && isDbRowRich) {
             return res.json({
                 success: true,
                 securityId,
@@ -153,18 +158,45 @@ router.get('/company-info/:securityId', async (req, res) => {
             });
         }
 
-        // Fetch fresh data if missing from DB or if forceRefresh is requested
+        // Fetch fresh data if missing from DB, DB row is empty stub, or forceRefresh requested
         const queryParam = forceRefresh ? '?refresh=true' : '';
         const internalRes = await fetchInternalJson(`/api/public/company-info/${securityId}${queryParam}`);
         if (internalRes && internalRes.success && internalRes.data) {
-            await saveCacheToDb(key, internalRes.data);
-            const dataObj = internalRes.data;
-            if (dataObj.symbol && `company_info_${dataObj.symbol}` !== key) {
-                await saveCacheToDb(`company_info_${dataObj.symbol}`, dataObj);
+            const isRichData = internalRes.data.source === 'dhan_hq' ||
+                (internalRes.data.data?.CO && internalRes.data.data.CO.MARKET_CAP != null);
+
+            // Only persist to DB if genuine Dhan data was returned (never poison DB with null stub)
+            if (isRichData) {
+                await saveCacheToDb(key, internalRes.data);
+                const dataObj = internalRes.data;
+                if (dataObj.symbol && `company_info_${dataObj.symbol}` !== key) {
+                    await saveCacheToDb(`company_info_${dataObj.symbol}`, dataObj);
+                }
+                if (dataObj.securityId && `company_info_${dataObj.securityId}` !== key) {
+                    await saveCacheToDb(`company_info_${dataObj.securityId}`, dataObj);
+                }
+                return res.json({
+                    success: true,
+                    securityId,
+                    updatedAt: new Date().toISOString(),
+                    data: internalRes.data
+                });
             }
-            if (dataObj.securityId && `company_info_${dataObj.securityId}` !== key) {
-                await saveCacheToDb(`company_info_${dataObj.securityId}`, dataObj);
-            }
+        }
+
+        // Graceful fallback: If upstream fetch returned empty stub but DB had a previous rich row, return rich row
+        if (result.rows.length > 0 && isDbRowRich) {
+            return res.json({
+                success: true,
+                securityId,
+                updatedAt: result.rows[0].updatedAt,
+                data: result.rows[0].payload,
+                stale: true
+            });
+        }
+
+        // If no rich data exists anywhere, return whatever internalRes had or existing DB stub
+        if (internalRes && internalRes.data) {
             return res.json({
                 success: true,
                 securityId,
@@ -173,14 +205,12 @@ router.get('/company-info/:securityId', async (req, res) => {
             });
         }
 
-        // Graceful fallback: If forceRefresh was requested but upstream fetch failed, return existing cached data
         if (result.rows.length > 0) {
             return res.json({
                 success: true,
                 securityId,
                 updatedAt: result.rows[0].updatedAt,
-                data: result.rows[0].payload,
-                stale: true
+                data: result.rows[0].payload
             });
         }
 

@@ -328,6 +328,31 @@ async function getOrFetchCompanyInfo(securityId, forceRefresh = false) {
                     return dhanPayload;
                 }
             } catch (dhanErr) {
+                const status = dhanErr.response?.status;
+                if (status === 429) {
+                    console.warn(`[LandingSync] Dhan 429 rate limit hit for ${stockMeta.symbol}. Backing off 800ms and retrying...`);
+                    await new Promise(r => setTimeout(r, 800));
+                    try {
+                        const retryRes = await axios.post(`${DHAN_API_BASE}/data/companyinfo`, body, {
+                            headers: getDhanHeaders(),
+                            timeout: 8000
+                        });
+                        if (retryRes.data && retryRes.data.data) {
+                            const dhanPayload = {
+                                ...retryRes.data,
+                                securityId: String(stockMeta.token),
+                                symbol: stockMeta.symbol,
+                                companyName: stockMeta.fullName,
+                                source: 'dhan_hq'
+                            };
+                            setCache(tokenKey, dhanPayload);
+                            setCache(symbolKey, dhanPayload);
+                            return dhanPayload;
+                        }
+                    } catch (retryErr) {
+                        console.warn(`[LandingSync] Dhan retry also failed for ${stockMeta.symbol}:`, retryErr.message);
+                    }
+                }
                 console.warn(`[LandingSync] Dhan companyinfo live fetch failed for ${stockMeta.symbol} (${stockMeta.token}):`, dhanErr.response?.data?.errorMessage || dhanErr.message);
             }
         }

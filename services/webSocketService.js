@@ -315,18 +315,21 @@ async function sendDhanSubscription(wsClient, symbolsList) {
 
 async function subscribeNSE(wsClient) {
     if (!wsClient) return;
-    console.log(`[WebSocket] Subscribing to NSE & BSE Equity and NFO/BFO Near-Month Futures...`);
+    console.log(`[WebSocket] Subscribing to NSE & BSE Equity, Market Indices, and NFO/BFO Near-Month Futures...`);
     if (!store.subscribedTokens) store.subscribedTokens = new Set();
 
     const symbolsToSubscribe = [];
 
-    const nseTokens = [
-        ...store.stocks.filter(s => s.segment === "NSE").map(s => s.token),
-        ...store.indices.filter(i => i.segment === "NSE").map(i => i.token)
-    ];
+    const nseTokens = store.stocks.filter(s => s.segment === "NSE").map(s => s.token);
     nseTokens.forEach(tok => {
-        const isIndex = store.indices.some(i => i.token === tok);
-        symbolsToSubscribe.push([isIndex ? 0 : 1, String(tok)]);
+        symbolsToSubscribe.push([1, String(tok)]);
+    });
+
+    // Market Indices (Segment 0 = IDX_I on Dhan, using dhanToken Security ID)
+    const { INDICES } = require("../constants/stockSymbols");
+    INDICES.forEach(idx => {
+        const secId = String(idx.dhanToken || idx.token);
+        symbolsToSubscribe.push([0, secId]);
     });
 
     const bseTokens = store.stocks.filter(s => s.segment === "BSE").map(s => s.token);
@@ -462,6 +465,7 @@ async function startWebSocketConnection(loginData, io) {
 
                 const key = `${formatted.symbol}:${formatted.exchange}`;
                 store.latestMarketData[key] = formatted;
+                store.latestMarketData[formatted.symbol] = formatted;
                 try {
                     handleIndexTick(formatted);
                 } catch (e) { }

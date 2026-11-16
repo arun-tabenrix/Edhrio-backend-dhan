@@ -146,25 +146,44 @@ const getIndices = (req, res) => {
         return res.json(indicesCache.data);
     }
 
+    let wsMap = new Map();
+    try {
+        const { getAllIndices } = require('../services/indicesSocketService');
+        const wsIndices = getAllIndices();
+        if (Array.isArray(wsIndices)) {
+            wsIndices.forEach(i => {
+                if (i && i.name) wsMap.set(i.name, i);
+            });
+        }
+    } catch (_) {}
+
     const indicesData = store.indices.map(s => {
         const key = `${s.name}:${s.segment}`;
         const liveData = store.latestMarketData[key] || store.latestMarketData[s.name] || {};
+        const wsData = wsMap.get(s.name) || {};
 
-        const ltpVal = liveData.last_traded_price || liveData.ltp || "0.00";
-        const closeVal = liveData.close_price || liveData.close || "0.00";
+        const ltpVal = liveData.last_traded_price || liveData.ltp || (wsData.ltp ? Number(wsData.ltp).toFixed(2) : null) || s.ltp || "0.00";
+        const closeVal = liveData.close_price || liveData.close || (wsData.close ? Number(wsData.close).toFixed(2) : null) || s.close || "0.00";
+        const openVal = liveData.open_price_day || liveData.open || (wsData.open ? Number(wsData.open).toFixed(2) : null) || s.open || "0.00";
+        const highVal = liveData.high_price_day || liveData.high || (wsData.high ? Number(wsData.high).toFixed(2) : null) || s.high || "0.00";
+        const lowVal = liveData.low_price_day || liveData.low || (wsData.low ? Number(wsData.low).toFixed(2) : null) || s.low || "0.00";
 
         const ltp = parseFloat(ltpVal);
         const close = parseFloat(closeVal);
         const rawChange = ltp - close;
-        const changeStr = close > 0 ? (rawChange > 0 ? "+" : "") + rawChange.toFixed(2) : "0.00";
-        const pChange = close > 0 ? ((rawChange / close) * 100).toFixed(2) : "0.00";
+        const changeStr = liveData.change || wsData.change || (close > 0 ? (rawChange > 0 ? "+" : "") + rawChange.toFixed(2) : "0.00");
+        const pChange = liveData.percent_change || wsData.percentChange || (close > 0 ? ((rawChange / close) * 100).toFixed(2) : "0.00");
 
         return {
             ...s,
             ltp: ltpVal,
+            open: openVal,
+            high: highVal,
+            low: lowVal,
+            close: closeVal,
             change: changeStr,
             percent_change: pChange,
-            sentiment: liveData.sentiment || "neutral"
+            sentiment: liveData.sentiment || (rawChange > 0 ? "bullish" : rawChange < 0 ? "bearish" : "neutral")
         };
     });
 

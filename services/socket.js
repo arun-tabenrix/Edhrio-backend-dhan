@@ -4079,7 +4079,7 @@ const connectSocket = (server) => {
                     socket.emit(EVENTS.LIVE_TICK, {
                         token: token,
                         symbol: symbol,
-                        symbolWithEq: (liveTickExchange === "IDX_I" || checkIsIndex(symbol)) ? cleanSymbol : (symbol.endsWith("-EQ") ? symbol : `${symbol}-EQ`),
+                        symbolWithEq: (liveTickExchange === "IDX_I" || require('../constants/stockSymbols').isIndexSymbol(symbol)) ? cleanSymbol : (symbol.endsWith("-EQ") ? symbol : `${symbol}-EQ`),
                         exchange: liveTickExchange,
                         receivedAt: new Date().toISOString(),
                         data: {

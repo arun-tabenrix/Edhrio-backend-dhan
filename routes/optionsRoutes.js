@@ -17,13 +17,6 @@ router.get("/trending", stockController.getTrendingOptions);
 router.get("/historical-chain", stockController.getHistoricalOptionChain);
 router.post("/sync-chain-history", stockController.syncOptionsChainHistory);
 
-router.post("/sync-priority-history", async (req, res) => {
-  res.json({
-    success: true,
-    message: "optionSyncService removed. Sync not available.",
-  });
-});
-
 router.post("/bulk-sync-history", async (req, res) => {
   const {
     syncAllUnderlyingsHistory,
@@ -40,13 +33,6 @@ router.post("/bulk-sync-history", async (req, res) => {
   res.json({
     success: true,
     message: "Mega Bulk Sync started in background. It will take many hours.",
-  });
-});
-
-router.post("/snapshot", async (req, res) => {
-  res.json({
-    success: true,
-    message: "optionChainService removed. Snapshot not available.",
   });
 });
 

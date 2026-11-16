@@ -253,6 +253,12 @@ async function fetchTop200Stocks() {
             store.tokenToName[foundToken] = idx.name;
             store.tokenToExchange[foundToken] = idx.segment || "IDX_I";
 
+            if (idx.dhanToken) {
+                store.symbolToTokenMaster[`${idx.name}:DHAN`] = String(idx.dhanToken);
+                store.tokenToName[String(idx.dhanToken)] = idx.name;
+                store.tokenToExchange[String(idx.dhanToken)] = idx.segment || "IDX_I";
+            }
+
             const idxFuts = nfoScrips.filter(f => f.name === idx.name && (f.instrumenttype === "FUTIDX" || f.symbol.startsWith(idx.name)));
             const expiries = [...new Set(idxFuts.map(f => f.expiry))].sort((a, b) => new Date(a) - new Date(b)).slice(0, 3);
 

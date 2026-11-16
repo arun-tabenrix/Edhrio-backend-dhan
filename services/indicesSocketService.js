@@ -77,6 +77,28 @@ try {
             cached.forEach(c => {
                 if (c && c.token && indicesState.has(c.token)) {
                     indicesState.set(c.token, { ...indicesState.get(c.token), ...c });
+                    try {
+                        const marketStore = require('./marketStore');
+                        const ltpVal = c.ltp ? Number(c.ltp).toFixed(2) : "0.00";
+                        const closeVal = c.close ? Number(c.close).toFixed(2) : ltpVal;
+                        marketStore.latestMarketData[`${c.name}:IDX_I`] = {
+                            symbol: c.name,
+                            token: c.token,
+                            dhanToken: c.dhanToken,
+                            exchange: 'IDX_I',
+                            last_traded_price: ltpVal,
+                            close_price: closeVal,
+                            open_price_day: c.open ? Number(c.open).toFixed(2) : ltpVal,
+                            high_price_day: c.high ? Number(c.high).toFixed(2) : ltpVal,
+                            low_price_day: c.low ? Number(c.low).toFixed(2) : ltpVal,
+                            change: c.change || "0.00",
+                            percent_change: c.percentChange || "0.00%",
+                            last_update_time: c.updatedAt || new Date().toISOString(),
+                            status: 'cached',
+                            sentiment: parseFloat(c.change || 0) > 0 ? "bullish" : "bearish"
+                        };
+                        marketStore.latestMarketData[c.name] = marketStore.latestMarketData[`${c.name}:IDX_I`];
+                    } catch (_) {}
                 }
             });
             console.log(`[IndicesWS] Loaded ${cached.length} cached index quotes from disk.`);
@@ -360,6 +382,27 @@ async function preHydrateIndices() {
                 };
 
                 indicesState.set(cfg.token, item);
+
+                try {
+                    const marketStore = require('./marketStore');
+                    marketStore.latestMarketData[`${cfg.name}:IDX_I`] = {
+                        symbol: cfg.name,
+                        token: cfg.token,
+                        dhanToken: cfg.dhanToken,
+                        exchange: 'IDX_I',
+                        last_traded_price: Number(ltp).toFixed(2),
+                        close_price: Number(close).toFixed(2),
+                        open_price_day: Number(open).toFixed(2),
+                        high_price_day: Number(high).toFixed(2),
+                        low_price_day: Number(low).toFixed(2),
+                        change: change,
+                        percent_change: percentChange,
+                        last_update_time: new Date().toISOString(),
+                        status: 'live',
+                        sentiment: ltp > close ? "bullish" : "bearish"
+                    };
+                    marketStore.latestMarketData[cfg.name] = marketStore.latestMarketData[`${cfg.name}:IDX_I`];
+                } catch (storeErr) {}
             }
         } catch (e) {
             console.warn(`[IndicesWS] Pre-hydration note for ${cfg.name}:`, e.response?.data?.errorMessage || e.message);

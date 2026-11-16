@@ -42,7 +42,6 @@ const NSE_TRADING_HOLIDAYS = new Set([
     "2026-09-14",
     "2026-10-02",
     "2026-10-20",
-    "2026-11-08",
     "2026-11-10",
     "2026-11-24",
     "2026-12-25",
@@ -69,6 +68,11 @@ const SPECIAL_TRADING_SESSIONS = {
         open: "09:15",
         close: "15:30",
     },
+    "2026-11-08": {
+        label: "Diwali Muhurat Trading",
+        open: "14:20",
+        close: "15:15",
+    }
 };
 
 function loadDynamicHolidays() {

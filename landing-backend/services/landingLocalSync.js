@@ -6,6 +6,47 @@ const db = require('../db');
 
 const TRADING_BACKEND_URL = process.env.TRADING_BACKEND_URL || 'http://localhost:4000';
 
+// Core platform equities guaranteed to sync in every morning & afternoon cron
+const DEFAULT_PRIORITY_STOCKS = [
+    '11536', // TCS
+    '2885',  // RELIANCE
+    '1594',  // INFY
+    '1333',  // HDFCBANK
+    '4963',  // ICICIBANK
+    '3045',  // SBIN
+    '10604', // BHARTIARTL
+    '1660',  // ITC
+    '1922',  // KOTAKBANK
+    '11483', // LT
+    '3506',  // TITAN
+    '3456',  // TMPV
+    '3499',  // TATASTEEL
+    '236',   // ASIANPAINT
+    '3787',  // WIPRO
+    '526',   // BPCL
+    '11630', // NTPC
+    '21808', // SBILIFE
+    '3103',  // SHREECEM
+    '25',    // ADANIENT
+    '15083', // ADANIPORTS
+    '547',   // BRITANNIA
+    '1185',  // AMBER
+    '11703', // ALKEM
+    '2031',  // M&M
+    '4503',  // MPHASIS
+    '31181', // MCX
+    '14418', // ASTRAL
+    '17400', // NHPC
+    '11491', // APARINDS
+    '18457', // POWERINDIA
+    '312',   // TIINDIA
+    '7406',  // GLENMARK
+    '2955',  // KALYANKJIL
+    '21238', // AUBANK
+    '5900',  // AXISBANK
+    '1624'   // IOC
+];
+
 function fetchInternalJson(urlPath) {
     return new Promise((resolve) => {
         const fullUrl = `${TRADING_BACKEND_URL}${urlPath}`;
@@ -86,6 +127,13 @@ async function syncLocalCompanyInfo(securityId, forceRefresh = false) {
     const queryParam = forceRefresh ? '?refresh=true' : '';
     const res = await fetchInternalJson(`/api/public/company-info/${securityId}${queryParam}`);
     if (res && res.success && res.data) {
+        // Poison Protection: Never save or overwrite DB with an empty fallback stub!
+        const isRichData = res.data.source === 'dhan_hq' || (res.data.data?.CO && res.data.data.CO.MARKET_CAP != null);
+        if (!isRichData) {
+            console.warn(`[LocalSync] Skipped caching empty fallback stub for ${securityId}.`);
+            return false;
+        }
+
         await saveToLocalDb(`company_info_${securityId}`, res.data);
         if (res.data.symbol && res.data.symbol !== securityId) {
             await saveToLocalDb(`company_info_${res.data.symbol}`, res.data);
@@ -101,7 +149,7 @@ async function syncLocalCompanyInfo(securityId, forceRefresh = false) {
 
 /**
  * Full refresh for all cached stocks & active movers across the database.
- * Batched concurrency ensures we never overwhelm trading backend or Dhan HQ limits.
+ * Sequential execution with 650ms spacing ensures we never exceed Dhan HQ API rate limits.
  */
 async function syncAllCompanyInfo(forceRefresh = true) {
     if (isPostMarketRepairBlackout()) {
@@ -118,7 +166,12 @@ async function syncAllCompanyInfo(forceRefresh = true) {
         `);
         const stockIds = new Set(existingRows.rows.map(r => r.id).filter(Boolean));
 
-        // 2. Dynamically include any current market movers
+        // 2. Pre-seed core priority platform equities (guaranteed warm-up)
+        for (const id of DEFAULT_PRIORITY_STOCKS) {
+            stockIds.add(id);
+        }
+
+        // 3. Dynamically include any current market movers
         try {
             const moversRes = await fetchInternalJson('/api/public/movers');
             const activeMovers = [
@@ -139,26 +192,23 @@ async function syncAllCompanyInfo(forceRefresh = true) {
             return;
         }
 
-        console.log(`[LocalSync] Starting scheduled company info sync for ${stockIds.size} stocks (forceRefresh=${forceRefresh})...`);
+        console.log(`[LocalSync] Starting scheduled company info sync for ${stockIds.size} stocks (sequential 650ms throttling, forceRefresh=${forceRefresh})...`);
 
         const ids = Array.from(stockIds);
         let updatedCount = 0;
-        const BATCH_SIZE = 5;
 
-        for (let i = 0; i < ids.length; i += BATCH_SIZE) {
-            const batch = ids.slice(i, i + BATCH_SIZE);
-            await Promise.all(batch.map(async (id) => {
-                try {
-                    const ok = await syncLocalCompanyInfo(id, forceRefresh);
-                    if (ok) updatedCount++;
-                } catch (err) {
-                    console.warn(`[LocalSync] Failed syncing company info for ${id}:`, err.message);
-                }
-            }));
+        for (let i = 0; i < ids.length; i++) {
+            const id = ids[i];
+            try {
+                const ok = await syncLocalCompanyInfo(id, forceRefresh);
+                if (ok) updatedCount++;
+            } catch (err) {
+                console.warn(`[LocalSync] Failed syncing company info for ${id}:`, err.message);
+            }
 
-            // Small 150ms delay between batches to respect rate limits
-            if (i + BATCH_SIZE < ids.length) {
-                await new Promise(r => setTimeout(r, 150));
+            // Dhan HQ rate limit protection: 650ms gap between calls
+            if (i < ids.length - 1) {
+                await new Promise(r => setTimeout(r, 650));
             }
         }
 
