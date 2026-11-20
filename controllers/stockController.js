@@ -290,49 +290,99 @@ const syncDynamicCandleData = async (req, res) => {
     }
 };
 
-const getLiveOptions = (req, res) => {
-    const symbol = req.query.symbol;
-    let data = Object.values(store.latestMarketData).filter(d => isOptionContractSymbol(d.symbol));
+const getLiveOptions = async (req, res) => {
+    try {
+        const symbol = req.query.symbol;
+        const scripMasterService = require("../services/scripMasterService");
 
-    if (symbol) {
-        const uSym = symbol.toUpperCase().trim();
-        const existing = data.filter(d => d.symbol.toUpperCase() === uSym);
+        // If symbol query provided, reject indices immediately
+        if (symbol) {
+            const uSym = symbol.toUpperCase().trim();
+            const resolvedStock = scripMasterService.resolveUnderlying(uSym);
+            const isContractToken = scripMasterService.getContractByToken(uSym);
 
-        if (existing.length > 0) {
-            data = existing;
-        } else {
-            // Auto-Add to Tracking if found in master
-            const option = store.nfoMasterData.find(o => o.symbol === uSym);
-            if (option && store.wsClient) {
-                console.log(`[LiveOptions] Auto-subscribing to: ${uSym}`);
-                const exchType = option.exch_seg === "BFO" ? 4 : 2;
-                safeFetchData(store.wsClient, {
-                    correlationID: `live_opt_add_${uSym}`,
-                    action: 1,
-                    mode: 2,
-                    exchangeType: exchType,
-                    tokens: [option.token]
-                }, `live option subscription for ${uSym}`);
-
-                const key = `${uSym}:${option.exch_seg}`;
-                store.latestMarketData[key] = {
-                    symbol: uSym,
-                    token: option.token,
-                    ltp: "0.00",
-                    status: "subscribing...",
-                    exchange: option.exch_seg
-                };
-                data = [store.latestMarketData[key]];
-            } else {
-                data = [];
+            if (!resolvedStock && !isContractToken) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Symbol '${uSym}' is an index or not in the tracked 206 stocks list. Indices are disabled for options.`
+                });
             }
         }
-    }
 
-    res.json({
-        success: true,
-        data: data
-    });
+        let data = Object.values(store.latestMarketData).filter(d => isOptionContractSymbol(d.symbol));
+
+        // Filter out any index options
+        data = data.filter(d => {
+            const sym = (d.symbol || '').toUpperCase();
+            return !['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'BANKEX'].some(idx => sym.includes(idx));
+        });
+
+        if (symbol) {
+            const uSym = symbol.toUpperCase().trim();
+            const existing = data.filter(d => d.symbol.toUpperCase() === uSym);
+
+            if (existing.length > 0) {
+                data = existing;
+            } else {
+                // 1. Check in-memory on-demand optionSubscriptionManager
+                try {
+                    const optionSubManager = require("../services/optionSubscriptionManager");
+                    const cachedTick = optionSubManager.getLatestOptionTick(uSym);
+                    if (cachedTick) {
+                        data = [cachedTick];
+                    }
+                } catch (_) {}
+
+                // 2. Check DB daily_options fallback
+                if (data.length === 0) {
+                    try {
+                        const { DailyOptions } = require("../models");
+                        const { Op } = require("sequelize");
+                        const dbOption = await DailyOptions.findOne({
+                            where: {
+                                [Op.or]: [
+                                    { symbol: uSym },
+                                    { security_id: uSym }
+                                ]
+                            },
+                            order: [["timestamp", "DESC"]]
+                        });
+                        if (dbOption) {
+                            data = [dbOption];
+                        }
+                    } catch (_) {}
+                }
+
+                // 3. Auto-Add to Tracking if found in master
+                if (data.length === 0) {
+                    const option = store.nfoMasterData.find(o => o.symbol === uSym);
+                    if (option && store.wsClient) {
+                        console.log(`[LiveOptions] Auto-subscribing to: ${uSym}`);
+                        const exchType = option.exch_seg === "BFO" ? 8 : 2;
+                        const { Quote } = require("dhanhq");
+                        store.wsClient.subscribeSymbols(Quote, [[exchType, String(option.token)]]).catch(() => {});
+
+                        const key = `${uSym}:${option.exch_seg}`;
+                        store.latestMarketData[key] = {
+                            symbol: uSym,
+                            token: option.token,
+                            ltp: "0.00",
+                            status: "subscribing...",
+                            exchange: option.exch_seg
+                        };
+                        data = [store.latestMarketData[key]];
+                    }
+                }
+            }
+        }
+
+        res.json({
+            success: true,
+            data: data
+        });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
 };
 
 const getLiveFutures = (req, res) => {
@@ -801,146 +851,27 @@ const fetchOrders = async (req, res) => {
 
 const getOptionsChain = async (req, res) => {
     try {
-        const { symbol, expiry } = req.query;
-        if (!symbol) return res.status(400).json({ success: false, message: "Symbol is required" });
+        const { symbol, expiry, range } = req.query;
+        if (!symbol) return res.status(400).json({ success: false, isDerivative: false, code: "SYMBOL_REQUIRED", message: "Symbol is required" });
 
-        const uSym = symbol.toUpperCase().trim();
+        const optionSubManager = require("../services/optionSubscriptionManager");
+        const targetRange = range !== undefined ? (range === 'all' ? null : parseInt(range, 10)) : (req.query.all === 'true' ? null : 5);
 
-        // 1. Get Underlying LTP
-        // Try exact match first, then partial match if needed
-        let stockEntry = store.stocks.find(s => s.name === uSym || s.userCode === uSym);
-        const underlyingKey = stockEntry?.segment === "BSE" ? `${uSym}:BSE` : `${uSym}:NSE`;
-        const underlyingData = store.latestMarketData[underlyingKey] || store.latestMarketData[uSym] || {};
-        const underlyingLtp = parseFloat(underlyingData.last_traded_price || underlyingData.ltp || 0);
-
-        // 2. Filter Master Data for this symbol's options (Exact name match)
-        const allOptions = store.nfoMasterData.filter(o =>
-            (o.name === uSym) && (o.instrumenttype === "OPTIDX" || o.instrumenttype === "OPTSTK")
-        );
-
-        if (allOptions.length === 0) {
-            return res.status(404).json({ success: false, message: `No options found for ${uSym}` });
+        const result = await optionSubManager.getOptionChainSnapshotAndSubscribe(symbol, expiry, targetRange, null);
+        if (!result || !result.success) {
+            return res.status(400).json({
+                success: false,
+                isDerivative: result?.isDerivative !== undefined ? result.isDerivative : false,
+                code: result?.code || "OPTION_CHAIN_ERROR",
+                symbol: String(symbol).toUpperCase().trim(),
+                message: result?.error || "Failed to fetch option chain"
+            });
         }
 
-        // 3. Get Expiries and choose one (Filter out past expiries)
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-
-        const uniqueExpiries = [...new Set(allOptions.map(o => o.expiry))]
-            .filter(e => {
-                const expDate = new Date(e);
-                return expDate >= today;
-            })
-            .sort((a, b) => new Date(a) - new Date(b))
-            .slice(0, 10); // Show top 10 near-term expiries instead of 4, just to be safe
-
-        let selectedExpiry = uniqueExpiries[0];
-        if (expiry) {
-            const clean = (s) => String(s).toUpperCase().replace(/[- ]/g, '');
-            const passedClean = clean(expiry);
-            const matched = uniqueExpiries.find(e => clean(e) === passedClean);
-            if (matched) {
-                selectedExpiry = matched;
-            } else {
-                const passedDate = new Date(expiry).setHours(0, 0, 0, 0);
-                if (!isNaN(passedDate)) {
-                    const dateMatched = uniqueExpiries.find(e => new Date(e).setHours(0, 0, 0, 0) === passedDate);
-                    if (dateMatched) selectedExpiry = dateMatched;
-                    else selectedExpiry = expiry;
-                } else {
-                    selectedExpiry = expiry;
-                }
-            }
-        }
-
-        // 4. Filter for selected expiry and group by strike
-        const expiryOptions = allOptions.filter(o => o.expiry === selectedExpiry);
-        const strikeMap = {};
-
-        expiryOptions.forEach(o => {
-            const strike = parseFloat(o.strike) / 100;
-            if (!strikeMap[strike]) strikeMap[strike] = { strike, call: null, put: null };
-
-            if (o.symbol.endsWith("CE")) strikeMap[strike].call = o;
-            else if (o.symbol.endsWith("PE")) strikeMap[strike].put = o;
-        });
-
-        const strikes = Object.values(strikeMap).sort((a, b) => a.strike - b.strike);
-
-        // 5. Fetch Live Data for all tokens in batches of 50
-        const allTokens = expiryOptions.map(o => o.token);
-        const liveMarketMap = {};
-
-        // -- DB FALLBACK FOR OFF-HOURS --
-        // (DailyOptionData removed - using marketStore live data only)
-
-
-        const batchSize = 50;
-        for (let i = 0; i < allTokens.length; i += batchSize) {
-            const batch = allTokens.slice(i, i + batchSize);
-            try {
-                // Check if we are inside market hours, if not and we have db data, we can skip API to save time
-                // But let's just query API anyway to be safe, it will just return empty if closed
-                const marketRes = await smartApi.marketData({
-                    mode: "FULL",
-                    exchangeTokens: { "NFO": batch }
-                });
-
-                if (marketRes?.data?.fetched) {
-                    marketRes.data.fetched.forEach(item => {
-                        liveMarketMap[item.symbolToken] = item; // API overwrites DB
-                    });
-                }
-            } catch (err) {
-                console.error(`[OptionChain] Batch ${i} failed:`, err.message);
-            }
-        }
-
-        // 6. Format Final Response
-        const finalChain = strikes.map(s => {
-            const formatData = (opt) => {
-                if (!opt) return null;
-                const live = liveMarketMap[opt.token] || {};
-                const ltp = parseFloat(live.ltp || 0);
-                const close = parseFloat(live.close || 0);
-                return {
-                    symbol: opt.symbol,
-                    token: opt.token,
-                    ltp: ltp.toFixed(2),
-                    change: (ltp - close).toFixed(2),
-                    pChange: close > 0 ? (((ltp - close) / close) * 100).toFixed(2) : "0.00",
-                    oi: live.opnInterest || "0",
-                    oiChange: "0", // Angel One doesn't provide OI change directly in marketData
-                    volume: live.tradeVolume || "0",
-                    iv: "0", // IV not available in standard marketData
-                    bidPrice: live.depth?.buy?.[0]?.price || "0",
-                    askPrice: live.depth?.sell?.[0]?.price || "0",
-                    bidQty: live.depth?.buy?.[0]?.quantity || "0",
-                    askQty: live.depth?.sell?.[0]?.quantity || "0"
-                };
-            };
-
-            return {
-                strike: s.strike,
-                isATM: Math.abs(s.strike - underlyingLtp) < (strikes[1].strike - strikes[0].strike) / 2, // Simple ATM logic
-                call: formatData(s.call),
-                put: formatData(s.put)
-            };
-        });
-
-        res.json({
-            success: true,
-            symbol: uSym,
-            underlyingLtp,
-            expiry: selectedExpiry,
-            allExpiries: uniqueExpiries,
-            count: finalChain.length,
-            chain: finalChain
-        });
-
+        res.json(result);
     } catch (error) {
         console.error("Error in getOptionsChain:", error);
-        res.status(500).json({ success: false, error: error.message });
+        res.status(500).json({ success: false, isDerivative: false, code: "SERVER_ERROR", error: error.message });
     }
 };
 
@@ -1012,38 +943,10 @@ const getHistoricalOptionChain = async (req, res) => {
         }
 
         const uSym = symbol.toUpperCase().trim();
-        const { OptionChain } = require('../models');
-
-        // 1. Fetch all matching contracts from master data
-        const allOptions = store.nfoMasterData.filter(o =>
-            (o.name === uSym || o.symbol.startsWith(uSym)) && (o.instrumenttype === "OPTIDX" || o.instrumenttype === "OPTSTK")
-        );
-
-        // 2. Query DB for candles
-        const whereClause = {
-            underlying: uSym,
-            interval: interval
-        };
-
-        if (timestamp) {
-            whereClause.timestamp = new Date(timestamp);
-        } else {
-            whereClause.timestamp = {
-                [Op.between]: [new Date(finalFromDate), new Date(finalToDate)]
-            };
-        }
-
-        const candles = await OptionChain.findAll({
-            where: whereClause,
-            order: [['timestamp', 'ASC']]
+        return res.status(404).json({
+            status: false,
+            message: `Historical option chain candle table (optionChains) has been deprecated and removed. Please use /api/options/data-table.`
         });
-
-        if (candles.length === 0) {
-            return res.status(404).json({
-                status: false,
-                message: `No historical data found in database for ${uSym}. Make sure to sync data first.`
-            });
-        }
 
         // 3. Group by timestamp
         const groupedByTime = {};

@@ -33,6 +33,10 @@ module.exports = {
         type: Sequelize.STRING(20),
         allowNull: true,
       },
+      strategy_version: {
+        type: Sequelize.STRING,
+        allowNull: true,
+      },
       entry_price: {
         type: Sequelize.DECIMAL(12, 2),
         allowNull: true,

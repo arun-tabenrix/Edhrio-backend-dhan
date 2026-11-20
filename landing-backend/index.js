@@ -17,7 +17,7 @@ const PORT = process.env.PORT || 4001;
 app.use(helmet());
 
 // 2. CORS Handling
-const rawOrigins = process.env.ALLOWED_ORIGINS || 'https://klypto.in,http://localhost:3000,http://localhost:5173';
+const rawOrigins = process.env.ALLOWED_ORIGINS || 'https://www.edhrio.com,https://edhrio.com,http://localhost:3000,http://localhost:5173';
 const allowedOrigins = rawOrigins.split(',').map(o => o.trim());
 
 const corsOptions = {

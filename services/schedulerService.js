@@ -1,4 +1,4 @@
-const { Candle, OptionChain } = require('../models');
+const { Candle } = require('../models');
 const { getIO } = require('./socket');
 const store = require('./marketStore');
 const smartApi = require('./smartApi');
@@ -275,7 +275,7 @@ function startSchedulers() {
                 }
 
                 // Count current records for this symbol
-                const optCount = await OptionChain.count({ where: { underlying: sym } });
+                const optCount = 0;
                 const eqCount = await Candle.count({ where: { symbol: sym } });
 
                 getIO().emit("syncStatus", {

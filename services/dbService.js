@@ -1,4 +1,4 @@
-const { Candle, OptionChain } = require('../models');
+const { Candle } = require('../models');
 const { Op } = require('sequelize');
 const store = require('./marketStore');
 const smartApi = require('./smartApi');
@@ -570,7 +570,7 @@ async function getCandlesWithCacheCore(symbol, token, exchange, interval, fromDa
         const skipPlaceholderRepair = skipInlineRepair || options?.skipPlaceholderRepair === true;
         const skipMissingDayRepair = skipInlineRepair || options?.skipMissingDayRepair === true;
         const isOption = extraInfo !== null || exchange === "NFO" || exchange === "BFO";
-        const ModelToUse = (isOption && extraInfo) ? OptionChain : Candle;
+        const ModelToUse = Candle;
 
         console.log(`[dbService] Fetching ${symbol} | Exchange: ${exchange} | isOption: ${isOption} | Model: ${ModelToUse?.name} | forceApi: ${forceApi}`);
 

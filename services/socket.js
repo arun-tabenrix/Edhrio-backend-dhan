@@ -3139,6 +3139,8 @@ function upsertLiveCandleFromRawTick(rawTick) {
     ) || 0;
     return upsertLiveMinuteCandle({
         token,
+        symbol: rawTick?.symbol || rawTick?.tradingSymbol,
+        exchange: rawTick?.exchange,
         ltp,
         totalVolume,
         exchangeTime: rawTick?.exchange_timestamp || rawTick?.exchTradeTime || rawTick?.last_update_time,
@@ -3994,10 +3996,17 @@ const connectSocket = (server) => {
                 const lowPriceRaw = candle.low || rawTick.low || rawTick.low_price || fallbackPrice;
                 const closePriceRaw = candle.close || rawTick.close || rawTick.close_price || fallbackPrice;
 
-                const openPriceVal = parseFloat(openPriceRaw || 0) || fallbackPrice;
-                const highPriceVal = parseFloat(highPriceRaw || 0) || fallbackPrice;
-                const lowPriceVal = parseFloat(lowPriceRaw || 0) || fallbackPrice;
-                const closePriceVal = parseFloat(closePriceRaw || 0) || fallbackPrice;
+                let openPriceVal = parseFloat(openPriceRaw || 0) || fallbackPrice;
+                let highPriceVal = parseFloat(highPriceRaw || 0) || fallbackPrice;
+                let lowPriceVal = parseFloat(lowPriceRaw || 0) || fallbackPrice;
+                let closePriceVal = parseFloat(closePriceRaw || 0) || fallbackPrice;
+
+                if (fallbackPrice > 0 && liveTickExchange !== "IDX_I") {
+                    if (Math.abs(openPriceVal - fallbackPrice) / fallbackPrice > 0.4) openPriceVal = fallbackPrice;
+                    if (Math.abs(highPriceVal - fallbackPrice) / fallbackPrice > 0.4) highPriceVal = Math.max(fallbackPrice, parseFloat(rawTick.high || rawTick.high_price_day || fallbackPrice));
+                    if (Math.abs(lowPriceVal - fallbackPrice) / fallbackPrice > 0.4) lowPriceVal = Math.min(fallbackPrice, parseFloat(rawTick.low || rawTick.low_price_day || fallbackPrice));
+                    if (Math.abs(closePriceVal - fallbackPrice) / fallbackPrice > 0.4) closePriceVal = fallbackPrice;
+                }
 
                 const filterTick = {
                     "open": openPriceVal,
@@ -5408,13 +5417,136 @@ const connectSocket = (server) => {
             console.log(`[Alert] Active for ${socket.id}`);
         });
 
-        // --- 5. OPTION CHAIN EVENTS ---
-        socket.on(EVENTS.SUBSCRIBE_OPTION_CHAIN, (payload) => {
-            // optionChainService removed - handled via REST API in optionChainUiRoutes
+        // --- 5. OPTION CHAIN EVENTS (+5 and -5 strikes streaming) ---
+        socket.on(EVENTS.SUBSCRIBE_OPTION_CHAIN, async (payload = {}) => {
+            try {
+                const optionSubManager = require('./optionSubscriptionManager');
+                const { symbol, expiry, range = 5 } = payload;
+                if (!symbol) {
+                    const errPayload = {
+                        success: false,
+                        isDerivative: false,
+                        code: 'SYMBOL_REQUIRED',
+                        message: 'symbol is required'
+                    };
+                    socket.emit(EVENTS.OPTION_CHAIN_ERROR, errPayload);
+                    socket.emit(EVENTS.OPTION_CHAIN_UPDATE, errPayload);
+                    return;
+                }
+
+                const result = await optionSubManager.getOptionChainSnapshotAndSubscribe(symbol, expiry, range, socket.id);
+                if (!result || !result.success) {
+                    const errPayload = {
+                        success: false,
+                        isDerivative: result?.isDerivative !== undefined ? result.isDerivative : false,
+                        code: result?.code || 'OPTION_CHAIN_ERROR',
+                        symbol: String(symbol).toUpperCase().trim(),
+                        message: result?.error || 'Failed to resolve option chain'
+                    };
+                    socket.emit(EVENTS.OPTION_CHAIN_ERROR, errPayload);
+                    socket.emit(EVENTS.OPTION_CHAIN_UPDATE, errPayload);
+                    return;
+                }
+
+                // Join all 22 contract rooms so socket directly receives optionTickUpdate events as well
+                if (Array.isArray(result.chain)) {
+                    result.chain.forEach(row => {
+                        if (row.call?.token) socket.join(optionSubManager.getOptionTickRoomName(row.call.token));
+                        if (row.put?.token) socket.join(optionSubManager.getOptionTickRoomName(row.put.token));
+                    });
+                }
+                socket.join(`option_chain_${result.symbol}`);
+
+                socket.emit(EVENTS.OPTION_CHAIN_UPDATE, result);
+            } catch (err) {
+                console.error('[Socket Option Chain] Subscribe Error:', err.message);
+                const errPayload = {
+                    success: false,
+                    isDerivative: false,
+                    code: 'SERVER_ERROR',
+                    message: err.message
+                };
+                socket.emit(EVENTS.OPTION_CHAIN_ERROR, errPayload);
+                socket.emit(EVENTS.OPTION_CHAIN_UPDATE, errPayload);
+            }
         });
 
-        socket.on(EVENTS.UNSUBSCRIBE_OPTION_CHAIN, () => {
-            // optionChainService removed
+        socket.on(EVENTS.UNSUBSCRIBE_OPTION_CHAIN, (payload = {}) => {
+            try {
+                const optionSubManager = require('./optionSubscriptionManager');
+                const { symbol } = payload;
+                optionSubManager.unsubscribeOptionChain(socket.id, symbol);
+                if (symbol) {
+                    socket.leave(`option_chain_${String(symbol).toUpperCase().trim()}`);
+                }
+            } catch (err) {
+                console.error('[Socket Option Chain] Unsubscribe Error:', err.message);
+            }
+        });
+
+        // --- 5.5 ON-DEMAND OPTION TICK STREAMING EVENTS ---
+        socket.on(EVENTS.SUBSCRIBE_OPTION_TICK, async (payload = {}) => {
+            try {
+                const optionSubManager = require('./optionSubscriptionManager');
+                const { securityId, exchangeSegment = 'NSE_FNO', symbol, underlying, strike, optionType, expiry } = payload;
+                if (!securityId) {
+                    return socket.emit(EVENTS.OPTION_TICK_ERROR, { message: 'securityId is required' });
+                }
+
+                const roomName = optionSubManager.getOptionTickRoomName(securityId);
+                socket.join(roomName);
+
+                // Register in manager and trigger upstream Dhan subscription if needed
+                const initialSnapshot = await optionSubManager.addSubscriber(securityId, socket.id, exchangeSegment, symbol, {
+                    underlying,
+                    strike,
+                    optionType,
+                    expiry
+                });
+
+                // Handle rejection or error from subscription manager
+                if (initialSnapshot && initialSnapshot.error) {
+                    socket.leave(roomName);
+                    return socket.emit(EVENTS.OPTION_TICK_ERROR, { message: initialSnapshot.error });
+                }
+
+                // Immediately emit instant snapshot if available in L1 cache
+                if (initialSnapshot) {
+                    socket.emit(EVENTS.OPTION_INITIAL_SNAPSHOT, initialSnapshot);
+                }
+            } catch (err) {
+                console.error('[Socket Option Tick] Subscribe Error:', err.message);
+                socket.emit(EVENTS.OPTION_TICK_ERROR, { message: err.message });
+            }
+        });
+
+        socket.on(EVENTS.UNSUBSCRIBE_OPTION_TICK, (payload = {}) => {
+            try {
+                const optionSubManager = require('./optionSubscriptionManager');
+                const { securityId } = payload;
+                if (!securityId) return;
+
+                const roomName = optionSubManager.getOptionTickRoomName(securityId);
+                socket.leave(roomName);
+                optionSubManager.removeSubscriber(securityId, socket.id);
+            } catch (err) {
+                console.error('[Socket Option Tick] Unsubscribe Error:', err.message);
+            }
+        });
+
+        socket.on(EVENTS.GET_OPTION_TICK_SNAPSHOT, async (payload = {}) => {
+            try {
+                const optionSubManager = require('./optionSubscriptionManager');
+                const { securityId } = payload;
+                if (!securityId) {
+                    return socket.emit(EVENTS.OPTION_TICK_ERROR, { message: 'securityId is required' });
+                }
+
+                const snapshot = optionSubManager.getLatestOptionTick(securityId);
+                socket.emit(EVENTS.OPTION_INITIAL_SNAPSHOT, snapshot || { message: 'No option tick snapshot found yet', securityId });
+            } catch (err) {
+                socket.emit(EVENTS.OPTION_TICK_ERROR, { message: err.message });
+            }
         });
 
         // --- 6. BACKTEST DASHBOARD EVENTS ---
@@ -5504,7 +5636,11 @@ const connectSocket = (server) => {
             try {
                 const depthService = require('./marketDepthService');
                 depthService.handleClientDisconnect(socket.id);
-            } catch (_) {}
+            } catch (_) { }
+            try {
+                const optionSubManager = require('./optionSubscriptionManager');
+                optionSubManager.handleClientDisconnect(socket.id);
+            } catch (_) { }
             store.indicatorSubscriptions.delete(socket.id);
             for (const key of indicatorConfigCache.keys()) {
                 if (key.startsWith(`${socket.id}::`)) {

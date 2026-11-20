@@ -1,5 +1,5 @@
 const { Op } = require("sequelize");
-const { OptionsChainData, sequelize } = require("../models");
+const { OptionsChain, sequelize } = require("../models");
 
 // In-memory cache for unique symbols and expiries
 let cachedSymbols = null;
@@ -18,7 +18,7 @@ function clearOptionChainCache() {
 }
 
 /**
- * Fetch main data table with filters, sorting, and pagination from `options_chain_data`
+ * Fetch main data table with filters, sorting, and pagination from `options_chain`
  */
 exports.getDataTable = async (req, res) => {
     try {
@@ -62,10 +62,10 @@ exports.getDataTable = async (req, res) => {
             queryOptions.limit = limit;
         }
 
-        const rows = await OptionsChainData.findAll(queryOptions);
+        const rows = await OptionsChain.findAll(queryOptions);
         const totalRecords = fetchAll
             ? rows.length
-            : await OptionsChainData.count({ where: whereClause });
+            : await OptionsChain.count({ where: whereClause });
 
         return res.status(200).json({
             success: true,
@@ -85,7 +85,7 @@ exports.getDataTable = async (req, res) => {
 };
 
 /**
- * Fetch unique symbols from `options_chain_data`
+ * Fetch unique symbols from `options_chain`
  */
 exports.getUniqueSymbols = async (req, res) => {
     try {
@@ -95,7 +95,7 @@ exports.getUniqueSymbols = async (req, res) => {
         }
 
         const [results] = await sequelize.query(`
-            SELECT DISTINCT symbol FROM options_chain_data ORDER BY symbol ASC;
+            SELECT DISTINCT symbol FROM options_chain ORDER BY symbol ASC;
         `);
 
         const symbolList = results.map((s) => s.symbol).filter(Boolean);
@@ -110,7 +110,7 @@ exports.getUniqueSymbols = async (req, res) => {
 };
 
 /**
- * Fetch unique expiry dates from `options_chain_data`
+ * Fetch unique expiry dates from `options_chain`
  */
 exports.getUniqueExpiries = async (req, res) => {
     try {
@@ -123,11 +123,11 @@ exports.getUniqueExpiries = async (req, res) => {
             return res.status(200).json({ success: true, data: cachedExpiries[stockName].data });
         }
 
-        let query = `SELECT DISTINCT expiry FROM options_chain_data ORDER BY expiry ASC;`;
+        let query = `SELECT DISTINCT expiry FROM options_chain ORDER BY expiry ASC;`;
         const replacements = {};
 
         if (stockName !== "all") {
-            query = `SELECT DISTINCT expiry FROM options_chain_data WHERE symbol = :stockName ORDER BY expiry ASC;`;
+            query = `SELECT DISTINCT expiry FROM options_chain WHERE symbol = :stockName ORDER BY expiry ASC;`;
             replacements.stockName = stockName;
         }
 

@@ -547,7 +547,7 @@ async function fetchManualHistoricalData(payload) {
             });
             if (nfoMatch) {
                 finalToken = nfoMatch.token;
-                // Populate metadata for OptionChain table
+                // Populate metadata for option contracts
                 extraInfo = {
                     underlying: nfoMatch.name,
                     strike: parseFloat(nfoMatch.strike) / 100,

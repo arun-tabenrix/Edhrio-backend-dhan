@@ -2,21 +2,17 @@
 const { Model } = require('sequelize');
 
 module.exports = (sequelize, DataTypes) => {
-  class OptionsChainData extends Model {
+  class OptionsChain extends Model {
     static associate(models) {
       // Define associations here if needed
     }
   }
 
-  OptionsChainData.init({
-    id: {
-      type: DataTypes.INTEGER,
-      autoIncrement: true,
-      primaryKey: true,
-    },
+  OptionsChain.init({
     symbol: {
       type: DataTypes.STRING(50),
       allowNull: false,
+      primaryKey: true,
     },
     exchange: {
       type: DataTypes.STRING(20),
@@ -25,22 +21,36 @@ module.exports = (sequelize, DataTypes) => {
     timestamp: {
       type: DataTypes.DATE,
       allowNull: false,
+      primaryKey: true,
     },
     expiry: {
       type: DataTypes.DATEONLY,
       allowNull: false,
+      primaryKey: true,
     },
     strike: {
       type: DataTypes.DECIMAL(12, 2),
       allowNull: false,
+      primaryKey: true,
     },
     option_type: {
       type: DataTypes.STRING(10), // 'CE' or 'PE'
-      allowNull: false,
+      allowNull: true,
     },
     security_id: DataTypes.STRING(50),
-    spot_price: DataTypes.DECIMAL(12, 2),
     ltp: {
+      type: DataTypes.DECIMAL(12, 2),
+      defaultValue: 0,
+    },
+    open: {
+      type: DataTypes.DECIMAL(12, 2),
+      defaultValue: 0,
+    },
+    high: {
+      type: DataTypes.DECIMAL(12, 2),
+      defaultValue: 0,
+    },
+    low: {
       type: DataTypes.DECIMAL(12, 2),
       defaultValue: 0,
     },
@@ -48,23 +58,7 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.DECIMAL(12, 2),
       defaultValue: 0,
     },
-    net_change: {
-      type: DataTypes.DECIMAL(12, 2),
-      defaultValue: 0,
-    },
-    percent_change: {
-      type: DataTypes.DECIMAL(8, 2),
-      defaultValue: 0,
-    },
-    avg_price: {
-      type: DataTypes.DECIMAL(12, 2),
-      defaultValue: 0,
-    },
     volume: {
-      type: DataTypes.BIGINT,
-      defaultValue: 0,
-    },
-    previous_volume: {
       type: DataTypes.BIGINT,
       defaultValue: 0,
     },
@@ -72,17 +66,12 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.BIGINT,
       defaultValue: 0,
     },
-    previous_oi: {
-      type: DataTypes.BIGINT,
-      defaultValue: 0,
-    },
-    oi_change: {
-      type: DataTypes.BIGINT,
-      defaultValue: 0,
-    },
     iv: {
       type: DataTypes.DECIMAL(8, 4),
       defaultValue: 0,
+    },
+    strike_atm: {
+      type: DataTypes.STRING(20),
     },
     delta: {
       type: DataTypes.DECIMAL(8, 5),
@@ -122,26 +111,17 @@ module.exports = (sequelize, DataTypes) => {
     }
   }, {
     sequelize,
-    modelName: 'OptionsChainData',
-    tableName: 'options_chain_data',
+    modelName: 'OptionsChain',
+    tableName: 'options_chain',
     timestamps: false,
     indexes: [
       {
         unique: true,
         fields: ['symbol', 'expiry', 'strike', 'option_type', 'timestamp'],
-        name: 'unique_option_chain_record'
-      },
-      {
-        fields: ['symbol', 'timestamp'],
-        name: 'idx_options_chain_sym_time'
-      },
-      {
-        fields: ['expiry'],
-        name: 'idx_options_chain_expiry'
+        name: 'unique_options_chain_record'
       }
     ]
   });
 
-  return OptionsChainData;
+  return OptionsChain;
 };
-

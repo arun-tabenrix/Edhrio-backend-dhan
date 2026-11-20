@@ -254,9 +254,10 @@ async function fetchTop200Stocks() {
             store.tokenToExchange[foundToken] = idx.segment || "IDX_I";
 
             if (idx.dhanToken) {
-                store.symbolToTokenMaster[`${idx.name}:DHAN`] = String(idx.dhanToken);
-                store.tokenToName[String(idx.dhanToken)] = idx.name;
-                store.tokenToExchange[String(idx.dhanToken)] = idx.segment || "IDX_I";
+                const dhanTokStr = String(idx.dhanToken);
+                store.symbolToTokenMaster[`${idx.name}:DHAN`] = dhanTokStr;
+                store.tokenToName[`IDX_I:${dhanTokStr}`] = idx.name;
+                store.tokenToExchange[`IDX_I:${dhanTokStr}`] = idx.segment || "IDX_I";
             }
 
             const idxFuts = nfoScrips.filter(f => f.name === idx.name && (f.instrumenttype === "FUTIDX" || f.symbol.startsWith(idx.name)));
@@ -281,12 +282,16 @@ async function fetchTop200Stocks() {
             store.symbolToTokenMaster[sym.toUpperCase()] = s.token;
             store.tokenToName[s.token] = sym;
             store.tokenToExchange[s.token] = "NSE";
+            store.tokenToName[`NSE:${s.token}`] = sym;
+            store.tokenToExchange[`NSE:${s.token}`] = "NSE";
         });
         bseEquity.forEach(s => {
             const sym = s.symbol.replace("-EQ", "");
             store.symbolToTokenMaster[`${sym.toUpperCase()}_BSE`] = s.token;
             store.tokenToName[s.token] = sym;
             store.tokenToExchange[s.token] = "BSE";
+            store.tokenToName[`BSE:${s.token}`] = sym;
+            store.tokenToExchange[`BSE:${s.token}`] = "BSE";
         });
 
         for (const [sym, tok] of Object.entries(predictionSymbols)) {

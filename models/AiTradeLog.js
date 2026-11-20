@@ -40,6 +40,10 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.STRING(20),
         allowNull: true,
       },
+      strategy_version: {
+        type: DataTypes.STRING(10),
+        allowNull: false,
+      },
       entry_price: {
         type: DataTypes.DECIMAL(12, 2),
         allowNull: true,

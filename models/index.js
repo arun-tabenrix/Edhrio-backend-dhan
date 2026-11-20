@@ -40,4 +40,14 @@ Object.keys(db).forEach(modelName => {
 db.sequelize = sequelize;
 db.Sequelize = Sequelize;
 
+// Alias legacy DailyOptionData to the updated DailyOptions model (mapping to daily_options table)
+if (db.DailyOptions) {
+  db.DailyOptionData = db.DailyOptions;
+}
+
+// Alias legacy OptionsChainData to the updated OptionsChain model (mapping to options_chain table)
+if (db.OptionsChain) {
+  db.OptionsChainData = db.OptionsChain;
+}
+
 module.exports = db;

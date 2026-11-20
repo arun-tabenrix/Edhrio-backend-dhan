@@ -42,6 +42,7 @@ const strategyRoutes = require("./routes/strategyRoutes");
 const { predictionRouter, startPredictionServices } = require("./controllers/predictionController");
 const { startPredictionEngine } = require("./services/prediction_engine/send_predictions");
 const { startCronScheduler: startLive5mIngestor } = require("./scripts/live_5m_candle_ingestor");
+const { startCronScheduler: startOptionChainIngestor } = require("./scripts/live_5m_option_chain_ingestor");
 const { startPostMarketCandleRepair } = require("./services/postMarketCandleRepairService");
 const { fetchAndSaveNseHolidays } = require("./scripts/sync_nse_holidays");
 const { loadDynamicHolidays } = require("./services/marketCalendar");
@@ -95,17 +96,11 @@ server.on("error", (err) => {
 
 const allowedOrigins = [
   // Production
-  "https://klypto.in",
-  "https://www.klypto.in",
-
+  "https://edhrio.com",
+  "https://www.edhrio.com",
   // Local development
   "http://localhost:3000",
   "http://localhost:5173",
-  "http://127.0.0.1:3000",
-  "http://3.7.55.98:5173",
-  // Other domains you own
-  "https://klypto.app",
-  "https://www.klypto.app",
 ];
 
 const corsOptions = {
@@ -114,7 +109,7 @@ const corsOptions = {
     if (!origin) return callback(null, true);
 
     // Allow development/local network origins dynamically
-    const isLocalOrigin = /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+)(:\d+)?$/.test(origin);
+    const isLocalOrigin = /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+)(:\d+)?$/.test(origin);
 
     if (allowedOrigins.includes(origin) || isLocalOrigin) {
       callback(null, true);
@@ -137,7 +132,7 @@ app.use(express.static(__dirname + "/public")); // Serve only public/ folder, no
 // Routes
 app.use("/auth", authRoutes);
 app.use("/equity", stockRoutes);
-app.use("/options", optionsRoutes);
+app.use(["/options", "/api/options"], optionsRoutes);
 app.use("/futures", futuresRoutes);
 app.use("/alerts", alertRoutes);
 app.use("/api/indicator", indicatorRoutes);
@@ -213,6 +208,9 @@ async function bootstrap() {
           startPredictionEngine();
           console.log("[Startup] Arming live 5m candle ingestor...");
           startLive5mIngestor();
+          // Option chain ingestor scheduler disabled for now per user request
+          // console.log("[Startup] Arming 3:50 PM post-market option chain ingestor...");
+          // startOptionChainIngestor();
           console.log("[Startup] Arming post-market candle repair service...");
           startPostMarketCandleRepair();
 

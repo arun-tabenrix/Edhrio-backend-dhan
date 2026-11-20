@@ -26,6 +26,11 @@ module.exports = {
     SUBSCRIBE_DEPTH_200: "subscribeDepth200",       // Client subscribes to live 200-level depth
     UNSUBSCRIBE_DEPTH_200: "unsubscribeDepth200",   // Client unsubscribes from 200-level depth
     GET_DEPTH_200_SNAPSHOT: "getDepth200Snapshot", // Client requests on-demand depth snapshot
+
+    // --- ON-DEMAND OPTION TICK STREAMING (INPUT) ---
+    SUBSCRIBE_OPTION_TICK: "subscribeOptionTick",         // Client subscribes to option contract ticks
+    UNSUBSCRIBE_OPTION_TICK: "unsubscribeOptionTick",     // Client unsubscribes from option contract ticks
+    GET_OPTION_TICK_SNAPSHOT: "getOptionTickSnapshot",   // Client requests current option tick snapshot
     
     // --- OUTPUT EVENTS (Server to Client) ---
     BACKTEST_DASHBOARD_RESPONSE: "backtestDashboardResponse",
@@ -76,5 +81,10 @@ module.exports = {
     // --- 200-LEVEL FULL MARKET DEPTH RESPONSES ---
     DEPTH_200_UPDATE: "depth200Update",             // Real-time streaming 200-level depth update
     DEPTH_200_SNAPSHOT: "depth200Snapshot",         // Initial / on-demand depth snapshot
-    DEPTH_200_ERROR: "depth200Error"                // Depth error message                // Emits immediately when a valid trade signal is found
+    DEPTH_200_ERROR: "depth200Error",               // Depth error message
+
+    // --- ON-DEMAND OPTION TICK RESPONSES ---
+    OPTION_TICK_UPDATE: "optionTickUpdate",               // Real-time streaming option tick
+    OPTION_INITIAL_SNAPSHOT: "optionInitialSnapshot",     // Immediate snapshot on join
+    OPTION_TICK_ERROR: "optionTickError"                  // Option tick error message
 };

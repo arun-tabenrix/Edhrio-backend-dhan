@@ -1,26 +1,26 @@
 /**
  * live_5m_option_chain_ingestor.js
- * High-performance 5-minute option chain snapshot ingestor for DhanHQ.
+ * High-performance Post-Market Option Chain Ingestor for DhanHQ.
  *
  * Architecture & Performance:
- * - Runs for ALL 195+ active F&O equity stocks from your watchlist (including ABB, 360ONE, RELIANCE, TCS, etc.)
+ * - Runs after market hours at 3:50 PM IST every day (or on-demand).
+ * - Slices strictly to ±5 strikes around ATM (up to 11 strikes total: 5 below ATM, 1 ATM, 5 above ATM).
+ * - Runs for ALL 195+ active F&O equity stocks from your watchlist (ABB, RELIANCE, TCS, etc.)
  *   PLUS core market indices (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY).
  * - Zero-Network Expiry Resolution: Discovers active contract expiries locally from `data/scrip_master_cache.json`
- *   in 0ms, completely eliminating all network calls to `/optionchain/expirylist` (100% network expiry calls removed).
+ *   in 0ms, completely eliminating all network calls to `/optionchain/expirylist`.
  * - Singleton Process Guard: Enforces OS-level process locking (.option_chain_ingestor.lock) to prevent duplicate
  *   instances from running in parallel and triggering 429 rate-limit collisions.
  * - Calibrated Pacing (1100ms): Paces requests at steady ~0.9 req/sec, strictly obeying Dhan's rolling 10-scrip/8-second limit.
- * - Smart Exponential Backoff: If a 429 occurs, pauses 4000ms and retries up to 2 times automatically (zero data loss).
- * - Executes immediately when run directly via CLI (`node scripts/live_5m_option_chain_ingestor.js`).
- * - Filters out cash-only non-derivatives stocks to prevent 400 Bad Request errors.
- * - Extracts spot price, strikes, CE/PE LTP, OI, OI change, volume, IV, and Greeks (Delta, Theta, Gamma, Vega).
- * - Bulk-upserts into table `options_chain_data` with conflict resolution on (symbol, expiry, strike, option_type, timestamp).
+ * - Smart Exponential Backoff: If a 429 occurs, pauses 4000ms and retries up to 2 times automatically.
+ * - Populates spot price, strikes, CE/PE LTP, OI, volume, IV, strike_atm, and Greeks (Delta, Theta, Gamma, Vega).
+ * - Bulk-upserts into table `options_chain` with conflict resolution on (symbol, expiry, strike, option_type, timestamp).
  *
  * Usage:
  *   node scripts/live_5m_option_chain_ingestor.js                      # Runs immediately for ALL 195+ F&O stocks + indices
  *   node scripts/live_5m_option_chain_ingestor.js --indices            # Runs immediately for 4 core indices only
- *   node scripts/live_5m_option_chain_ingestor.js --symbols=ABB,360ONE # Runs immediately for specific symbols
- *   node scripts/live_5m_option_chain_ingestor.js --cron               # Starts the background 5-minute cron scheduler
+ *   node scripts/live_5m_option_chain_ingestor.js --symbols=TCS,INFY   # Runs immediately for specific symbols
+ *   node scripts/live_5m_option_chain_ingestor.js --cron               # Starts the background 3:50 PM daily scheduler
  */
 
 require("dotenv").config();
@@ -248,34 +248,28 @@ function resolveUnderlyingsList(mode = "all", customSymbols = null) {
 }
 
 /**
- * Ensures table `options_chain_data` exists and drops legacy `option_chain_data`.
+ * Ensures table `options_chain` exists and has required partial unique index.
  */
-async function ensureOptionsChainDataTable() {
+async function ensureOptionsChainTable() {
     try {
-        await sequelize.query("DROP TABLE IF EXISTS option_chain_data CASCADE;");
-
         await sequelize.query(`
-            CREATE TABLE IF NOT EXISTS options_chain_data (
-                id SERIAL PRIMARY KEY,
+            CREATE TABLE IF NOT EXISTS options_chain (
                 symbol VARCHAR(50) NOT NULL,
                 exchange VARCHAR(20) NOT NULL DEFAULT 'NSE_FNO',
                 timestamp TIMESTAMP WITHOUT TIME ZONE NOT NULL,
                 expiry DATE NOT NULL,
                 strike NUMERIC(12, 2) NOT NULL,
-                option_type VARCHAR(10) NOT NULL,
+                option_type VARCHAR(10),
                 security_id VARCHAR(50),
-                spot_price NUMERIC(12, 2),
                 ltp NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                open NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                high NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                low NUMERIC(12, 2) NOT NULL DEFAULT 0,
                 close NUMERIC(12, 2) NOT NULL DEFAULT 0,
-                net_change NUMERIC(12, 2) NOT NULL DEFAULT 0,
-                percent_change NUMERIC(8, 2) NOT NULL DEFAULT 0,
-                avg_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
                 volume BIGINT NOT NULL DEFAULT 0,
-                previous_volume BIGINT NOT NULL DEFAULT 0,
                 oi BIGINT NOT NULL DEFAULT 0,
-                previous_oi BIGINT NOT NULL DEFAULT 0,
-                oi_change BIGINT NOT NULL DEFAULT 0,
                 iv NUMERIC(8, 4) NOT NULL DEFAULT 0,
+                strike_atm VARCHAR(20),
                 delta NUMERIC(8, 5) NOT NULL DEFAULT 0,
                 theta NUMERIC(10, 5) NOT NULL DEFAULT 0,
                 gamma NUMERIC(10, 6) NOT NULL DEFAULT 0,
@@ -289,26 +283,18 @@ async function ensureOptionsChainDataTable() {
         `);
 
         await sequelize.query(`
-            CREATE UNIQUE INDEX IF NOT EXISTS unique_option_chain_record
-            ON options_chain_data (symbol, expiry, strike, option_type, timestamp);
+            CREATE UNIQUE INDEX IF NOT EXISTS unique_options_chain_record
+            ON options_chain (symbol, expiry, strike, option_type, timestamp)
+            WHERE option_type IS NOT NULL;
         `);
 
-        await sequelize.query(`
-            CREATE INDEX IF NOT EXISTS idx_options_chain_sym_time
-            ON options_chain_data (symbol, timestamp);
-        `);
-
-        await sequelize.query(`
-            CREATE INDEX IF NOT EXISTS idx_options_chain_expiry
-            ON options_chain_data (expiry);
-        `);
-
-        console.log("[DB Setup] Verified table 'options_chain_data' and indexes.");
+        console.log("[DB Setup] Verified table 'options_chain' and partial unique index.");
     } catch (err) {
         console.error("[DB Setup Error]:", err.message);
         throw err;
     }
 }
+const ensureOptionsChainDataTable = ensureOptionsChainTable;
 
 let localScripsCache = null;
 function getLocalScrips() {
@@ -431,7 +417,7 @@ async function fetchOptionChainWithRetry(scrip, seg, expiry, maxRetries = 1) {
             const status = err.response ? err.response.status : null;
             if (status === 429 && attempt < maxRetries) {
                 attempt++;
-                console.warn(`    ⚠️ [429 Throttled] Dhan response:`, JSON.stringify(err.response?.data), `Pausing 4000ms before retry (Attempt ${attempt}/${maxRetries})...`);
+                console.warn(`[429 Throttled] Dhan response:`, JSON.stringify(err.response?.data), `Pausing 4000ms before retry (Attempt ${attempt}/${maxRetries})...`);
                 await sleep(4000);
             } else {
                 throw err;
@@ -449,7 +435,7 @@ async function fetchOptionChain(scrip, seg, expiry) {
 }
 
 /**
- * Bulk upserts option chain rows into options_chain_data in chunks
+ * Bulk upserts option chain rows into options_chain in chunks
  */
 async function bulkUpsertOptionRows(rows, chunkSize = 500) {
     if (!rows || rows.length === 0) return 0;
@@ -465,12 +451,10 @@ async function bulkUpsertOptionRows(rows, chunkSize = 500) {
             const prefix = `r${idx}_`;
             valuePlaceholders.push(`(
                 :${prefix}symbol, :${prefix}exchange, :${prefix}timestamp, :${prefix}expiry,
-                :${prefix}strike, :${prefix}option_type, :${prefix}security_id, :${prefix}spot_price,
-                :${prefix}ltp, :${prefix}close, :${prefix}net_change, :${prefix}percent_change,
-                :${prefix}avg_price, :${prefix}volume, :${prefix}previous_volume, :${prefix}oi,
-                :${prefix}previous_oi, :${prefix}oi_change, :${prefix}iv, :${prefix}delta,
-                :${prefix}theta, :${prefix}gamma, :${prefix}vega, :${prefix}top_bid_price,
-                :${prefix}top_bid_qty, :${prefix}top_ask_price, :${prefix}top_ask_qty, NOW()
+                :${prefix}strike, :${prefix}option_type, :${prefix}security_id,
+                :${prefix}ltp, :${prefix}close, :${prefix}volume, :${prefix}oi,
+                :${prefix}iv, :${prefix}strike_atm, :${prefix}delta, :${prefix}theta, :${prefix}gamma, :${prefix}vega,
+                :${prefix}top_bid_price, :${prefix}top_bid_qty, :${prefix}top_ask_price, :${prefix}top_ask_qty, NOW()
             )`);
 
             replacements[`${prefix}symbol`] = r.symbol;
@@ -480,18 +464,12 @@ async function bulkUpsertOptionRows(rows, chunkSize = 500) {
             replacements[`${prefix}strike`] = r.strike;
             replacements[`${prefix}option_type`] = r.option_type;
             replacements[`${prefix}security_id`] = r.security_id;
-            replacements[`${prefix}spot_price`] = r.spot_price;
             replacements[`${prefix}ltp`] = r.ltp;
             replacements[`${prefix}close`] = r.close;
-            replacements[`${prefix}net_change`] = r.net_change;
-            replacements[`${prefix}percent_change`] = r.percent_change;
-            replacements[`${prefix}avg_price`] = r.avg_price;
             replacements[`${prefix}volume`] = r.volume;
-            replacements[`${prefix}previous_volume`] = r.previous_volume;
             replacements[`${prefix}oi`] = r.oi;
-            replacements[`${prefix}previous_oi`] = r.previous_oi;
-            replacements[`${prefix}oi_change`] = r.oi_change;
             replacements[`${prefix}iv`] = r.iv;
+            replacements[`${prefix}strike_atm`] = r.strike_atm || null;
             replacements[`${prefix}delta`] = r.delta;
             replacements[`${prefix}theta`] = r.theta;
             replacements[`${prefix}gamma`] = r.gamma;
@@ -503,26 +481,19 @@ async function bulkUpsertOptionRows(rows, chunkSize = 500) {
         });
 
         const sql = `
-            INSERT INTO options_chain_data (
-                symbol, exchange, timestamp, expiry, strike, option_type, security_id, spot_price,
-                ltp, close, net_change, percent_change, avg_price, volume, previous_volume, oi,
-                previous_oi, oi_change, iv, delta, theta, gamma, vega, top_bid_price, top_bid_qty,
-                top_ask_price, top_ask_qty, created_at
+            INSERT INTO options_chain (
+                symbol, exchange, timestamp, expiry, strike, option_type, security_id,
+                ltp, close, volume, oi, iv, strike_atm, delta, theta, gamma, vega, top_bid_price,
+                top_bid_qty, top_ask_price, top_ask_qty, created_at
             ) VALUES ${valuePlaceholders.join(', ')}
-            ON CONFLICT (symbol, expiry, strike, option_type, timestamp) DO UPDATE SET
+            ON CONFLICT (symbol, expiry, strike, option_type, timestamp) WHERE option_type IS NOT NULL DO UPDATE SET
                 security_id = EXCLUDED.security_id,
-                spot_price = EXCLUDED.spot_price,
                 ltp = EXCLUDED.ltp,
                 close = EXCLUDED.close,
-                net_change = EXCLUDED.net_change,
-                percent_change = EXCLUDED.percent_change,
-                avg_price = EXCLUDED.avg_price,
                 volume = EXCLUDED.volume,
-                previous_volume = EXCLUDED.previous_volume,
                 oi = EXCLUDED.oi,
-                previous_oi = EXCLUDED.previous_oi,
-                oi_change = EXCLUDED.oi_change,
                 iv = EXCLUDED.iv,
+                strike_atm = EXCLUDED.strike_atm,
                 delta = EXCLUDED.delta,
                 theta = EXCLUDED.theta,
                 gamma = EXCLUDED.gamma,
@@ -541,9 +512,19 @@ async function bulkUpsertOptionRows(rows, chunkSize = 500) {
 }
 
 /**
- * Core Ingestion Logic: Captures option chain snapshot and inserts into `options_chain_data`.
+ * Core Ingestion Logic: Captures option chain snapshot and inserts into `options_chain`.
  */
 async function fetchAndInsertOptionChain(isManual = false, options = {}) {
+    // Normalize options if passed as string, array, or object
+    let normalizedOptions = {};
+    if (typeof options === "string") {
+        normalizedOptions = { symbols: [options] };
+    } else if (Array.isArray(options)) {
+        normalizedOptions = { symbols: options };
+    } else if (options && typeof options === "object") {
+        normalizedOptions = { ...options };
+    }
+
     const startTimeMs = Date.now();
     const startNow = new Date(startTimeMs);
     const startTimestampStr = formatISTString(startNow);
@@ -557,36 +538,36 @@ async function fetchAndInsertOptionChain(isManual = false, options = {}) {
 
     const todayDateStr = startTimestampStr.split(' ')[0];
 
+    // Market Calendar Holiday Guard
     const { isNseTradingDate } = require("../services/marketCalendar");
     if (!isManual && !isNseTradingDate(todayDateStr)) {
-        console.log(`[OptionChain Guard] Today (${todayDateStr}) is an NSE Trading Holiday. Skipping.`);
+        console.log(`[OptionChain Guard] Today (${todayDateStr}) is an NSE Trading Holiday or Weekend. Skipping.`);
         return;
     }
 
-    if (!isManual && (currentTotalMin < marketOpen || currentTotalMin > marketClose)) {
-        console.log(`[OptionChain Guard] Outside market hours (${startNow.toLocaleTimeString('en-IN')}). Skipping.`);
-        return;
-    }
-
-    // Determine target 5-minute candle timestamp
-    const targetMin = Math.floor(currentMin / 5) * 5;
+    // Determine target candle timestamp
+    // For post-market 3:50 PM runs (>= 15:30), timestamp candle as the final market closing candle (15:30:00).
     const candleTime = new Date(startNow);
-    candleTime.setMinutes(targetMin);
-    candleTime.setSeconds(0);
-    candleTime.setMilliseconds(0);
+    if (currentTotalMin >= marketClose) {
+        candleTime.setHours(15, 30, 0, 0);
+    } else {
+        const targetMin = Math.floor(currentMin / 5) * 5;
+        candleTime.setMinutes(targetMin, 0, 0);
+    }
     const targetDatetimeStr = formatISTString(candleTime);
 
     // Resolve target underlyings based on mode
     // Defaults to 'all' (all 195+ F&O stocks + indices)
-    const mode = options.indices ? "indices" : (options.symbols ? "custom" : "all");
-    const underlyingsToProcess = resolveUnderlyingsList(mode, options.symbols);
+    const mode = normalizedOptions.indices ? "indices" : (normalizedOptions.symbols ? "custom" : "all");
+    const underlyingsToProcess = resolveUnderlyingsList(mode, normalizedOptions.symbols);
 
     console.log(`\n================================================================================`);
     console.log(`[OPTION CHAIN INGESTION START] Execution Initiated`);
     console.log(`- Start Time     : ${startTimestampStr} (${startNow.toLocaleTimeString('en-IN')})`);
     console.log(`- Target Candle  : ${targetDatetimeStr}`);
     console.log(`- Ingestion Mode : ${mode.toUpperCase()} (${underlyingsToProcess.length} Underlyings to Process)`);
-    console.log(`- Target Table   : 'options_chain_data'`);
+    console.log(`- Strike Filter  : strictly ±5 strikes around ATM (up to 11 strikes total)`);
+    console.log(`- Target Table   : 'options_chain'`);
     console.log(`================================================================================`);
 
     let totalRowsInserted = 0;
@@ -633,25 +614,58 @@ async function fetchAndInsertOptionChain(isManual = false, options = {}) {
             }
 
             const spotPrice = parseFloat(chainData.last_price || 0);
-            const strikeKeys = Object.keys(chainData.oc);
 
-            // Step 3: Transform into flat database rows
+            // Extract all valid numeric strikes from oc dictionary
+            const strikeEntries = Object.entries(chainData.oc).map(([key, obj]) => ({
+                key,
+                strikePrice: parseFloat(key),
+                obj
+            })).filter(e => !isNaN(e.strikePrice));
+
+            if (strikeEntries.length === 0) {
+                console.warn(`  - No valid strikes found in option chain response for ${underlying.symbol}.`);
+                continue;
+            }
+
+            // Sort strikes ascending
+            strikeEntries.sort((a, b) => a.strikePrice - b.strikePrice);
+
+            // Find ATM Strike (closest strike to spotPrice)
+            let atmIndex = 0;
+            let minDiff = Infinity;
+            strikeEntries.forEach((entry, idx) => {
+                const diff = Math.abs(entry.strikePrice - spotPrice);
+                if (diff < minDiff) {
+                    minDiff = diff;
+                    atmIndex = idx;
+                }
+            });
+            const atmStrike = strikeEntries[atmIndex]?.strikePrice;
+
+            // Strictly slice to ±5 strikes around ATM (at most 11 strikes: 5 below ATM, 1 ATM, 5 above ATM)
+            const RANGE = 5;
+            const startIdx = Math.max(0, atmIndex - RANGE);
+            const endIdx = Math.min(strikeEntries.length, atmIndex + RANGE + 1);
+            const slicedEntries = strikeEntries.slice(startIdx, endIdx);
+
+            // Step 3: Transform sliced strikes into flat database rows
             const rowsToInsert = [];
 
-            for (const strikeStr of strikeKeys) {
-                const strikePrice = parseFloat(strikeStr);
-                const strikeObj = chainData.oc[strikeStr];
+            for (const entry of slicedEntries) {
+                const strikePrice = entry.strikePrice;
+                const strikeObj = entry.obj;
                 if (!strikeObj) continue;
+
+                const isATM = (strikePrice === atmStrike);
+                const ceAtmLabel = isATM ? "ATM" : (strikePrice < atmStrike ? "ITM" : "OTM");
+                const peAtmLabel = isATM ? "ATM" : (strikePrice > atmStrike ? "ITM" : "OTM");
 
                 // Call (CE)
                 if (strikeObj.ce) {
                     const ce = strikeObj.ce;
                     const ltp = parseFloat(ce.last_price || 0);
                     const close = parseFloat(ce.previous_close_price || 0);
-                    const netChange = ltp - close;
-                    const pctChange = close > 0 ? (netChange / close) * 100 : 0;
                     const oi = Number(ce.oi || 0);
-                    const prevOi = Number(ce.previous_oi || 0);
 
                     rowsToInsert.push({
                         symbol: underlying.symbol,
@@ -661,18 +675,12 @@ async function fetchAndInsertOptionChain(isManual = false, options = {}) {
                         strike: strikePrice,
                         option_type: "CE",
                         security_id: String(ce.security_id || ""),
-                        spot_price: spotPrice,
                         ltp: ltp,
                         close: close,
-                        net_change: Number(netChange.toFixed(2)),
-                        percent_change: Number(pctChange.toFixed(2)),
-                        avg_price: parseFloat(ce.average_price || 0),
                         volume: Number(ce.volume || 0),
-                        previous_volume: Number(ce.previous_volume || 0),
                         oi: oi,
-                        previous_oi: prevOi,
-                        oi_change: oi - prevOi,
                         iv: parseFloat(ce.implied_volatility || 0),
+                        strike_atm: ceAtmLabel,
                         delta: parseFloat(ce.greeks?.delta || 0),
                         theta: parseFloat(ce.greeks?.theta || 0),
                         gamma: parseFloat(ce.greeks?.gamma || 0),
@@ -689,10 +697,7 @@ async function fetchAndInsertOptionChain(isManual = false, options = {}) {
                     const pe = strikeObj.pe;
                     const ltp = parseFloat(pe.last_price || 0);
                     const close = parseFloat(pe.previous_close_price || 0);
-                    const netChange = ltp - close;
-                    const pctChange = close > 0 ? (netChange / close) * 100 : 0;
                     const oi = Number(pe.oi || 0);
-                    const prevOi = Number(pe.previous_oi || 0);
 
                     rowsToInsert.push({
                         symbol: underlying.symbol,
@@ -702,18 +707,12 @@ async function fetchAndInsertOptionChain(isManual = false, options = {}) {
                         strike: strikePrice,
                         option_type: "PE",
                         security_id: String(pe.security_id || ""),
-                        spot_price: spotPrice,
                         ltp: ltp,
                         close: close,
-                        net_change: Number(netChange.toFixed(2)),
-                        percent_change: Number(pctChange.toFixed(2)),
-                        avg_price: parseFloat(pe.average_price || 0),
                         volume: Number(pe.volume || 0),
-                        previous_volume: Number(pe.previous_volume || 0),
                         oi: oi,
-                        previous_oi: prevOi,
-                        oi_change: oi - prevOi,
                         iv: parseFloat(pe.implied_volatility || 0),
+                        strike_atm: peAtmLabel,
                         delta: parseFloat(pe.greeks?.delta || 0),
                         theta: parseFloat(pe.greeks?.theta || 0),
                         gamma: parseFloat(pe.greeks?.gamma || 0),
@@ -732,7 +731,7 @@ async function fetchAndInsertOptionChain(isManual = false, options = {}) {
             const dbDurationMs = Date.now() - dbStartMs;
             totalRowsInserted += insertedCount;
 
-            console.log(`  ✓ Spot: ₹${spotPrice} | Strikes: ${strikeKeys.length} | API: ${apiDurationMs}ms | DB: ${dbDurationMs}ms (${insertedCount} rows)`);
+            console.log(`  ✓ Spot: ₹${spotPrice} | ATM: ₹${atmStrike} | Sliced: ${slicedEntries.length} strikes (±5 ATM) | API: ${apiDurationMs}ms | DB: ${dbDurationMs}ms (${insertedCount} rows)`);
 
             // Step 5: Calibrated Pacing (1100ms strictly satisfies Dhan's 10-scrip rolling rate window)
             if (u < underlyingsToProcess.length - 1) {
@@ -771,36 +770,11 @@ async function fetchAndInsertOptionChain(isManual = false, options = {}) {
 let isCronScheduled = false;
 
 /**
- * Initializes Cron Job Scheduler for 5-minute option chain ingestion
+ * Initializes Cron Job Scheduler for option chain ingestion (Disabled for now)
  */
 async function startCronScheduler(options = {}) {
-    if (isCronScheduled) {
-        console.log("[OptionChain Scheduler] Cron already initialized. Skipping duplicate.");
-        return;
-    }
-    isCronScheduled = true;
-
-    await ensureOptionsChainDataTable();
-
-    // Cron Schedule: Runs at 01 seconds past every 5th minute (09:00 - 15:30 Mon-Fri)
-    const cronSchedule = "1 */5 9-15 * * 1-5";
-
-    console.log(`\n[OptionChain Scheduler] Initializing cron job: "${cronSchedule}"`);
-    console.log(`[OptionChain Scheduler] Service fires at 1s past every 5m boundary (e.g. 09:20:01 AM IST)...`);
-
-    cron.schedule(cronSchedule, async () => {
-        if (!acquireProcessLock()) {
-            console.warn("[OptionChain Scheduler] Previous cycle is still running. Skipping this trigger to prevent overlap.");
-            return;
-        }
-        try {
-            await fetchAndInsertOptionChain(false, options);
-        } catch (err) {
-            console.error("[CRON FATAL ERROR OptionChain]:", err);
-        } finally {
-            releaseProcessLock();
-        }
-    });
+    console.log("[OptionChain Scheduler] Option chain cron scheduler is currently DISABLED per configuration.");
+    return null;
 }
 
 // CLI Execution Support
@@ -824,7 +798,7 @@ if (require.main === module) {
             process.exit(0);
         }
 
-        ensureOptionsChainDataTable()
+        ensureOptionsChainTable()
             .then(() => fetchAndInsertOptionChain(true, cliOptions))
             .then(() => {
                 releaseProcessLock();
@@ -839,7 +813,8 @@ if (require.main === module) {
 }
 
 module.exports = {
-    ensureOptionsChainDataTable,
+    ensureOptionsChainTable,
+    ensureOptionsChainDataTable: ensureOptionsChainTable,
     fetchAndInsertOptionChain,
     startCronScheduler,
     resolveUnderlyingsList

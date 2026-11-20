@@ -208,22 +208,55 @@ function pruneMinuteHistory(historyMap, latestMinuteMs) {
 
 function upsertLiveMinuteCandle({
     token,
+    symbol,
+    exchange,
     ltp,
     totalVolume = 0,
     exchangeTime,
     exchangeTimestamp,
     readableTimestamp,
 }) {
-    const tokenKey = String(token || "");
+    let tokenKey = String(token || "");
     const price = Number(ltp);
     if (!tokenKey || !Number.isFinite(price) || price <= 0) return null;
+
+    // Defense-in-depth: If exchange or symbol indicates an index, normalize any raw Dhan token ("13", "25", etc.)
+    // to the unique 8-digit canonical index token ("99926000", "99926009", etc.)
+    const normExchange = String(exchange || "").toUpperCase();
+    const normSymbol = String(symbol || "").toUpperCase().replace(/-EQ$/, "").trim();
+    if (normExchange === "IDX_I" || normExchange === "INDEX" || normSymbol === "NIFTY" || normSymbol === "BANKNIFTY" || normSymbol.startsWith("NIFTY ")) {
+        const { INDICES } = require("../constants/stockSymbols");
+        const idx = INDICES.find(i => i.name === normSymbol || String(i.dhanToken) === tokenKey || String(i.token) === tokenKey);
+        if (idx) {
+            tokenKey = String(idx.token);
+        }
+    }
+
+    // Hard physical price circuit breaker:
+    // Dhan security ID 13 is ABB on NSE (trades ~6,000-8,000) and NIFTY 50 on IDX_I (trades > 24,000).
+    // Dhan security ID 25 is ADANIENT on NSE (trades ~2,000-3,500) and BANKNIFTY on IDX_I (trades > 50,000).
+    if (tokenKey === "13" && price > 12000) {
+        tokenKey = "99926000";
+    } else if (tokenKey === "25" && price > 10000) {
+        tokenKey = "99926009";
+    } else if (tokenKey === "99926000" && price < 15000) {
+        tokenKey = "13";
+    } else if (tokenKey === "99926009" && price < 15000) {
+        tokenKey = "25";
+    }
 
     const exchangeMs = parseExchangeTimeToMs(exchangeTime || exchangeTimestamp);
     const currentMinute = Math.floor(exchangeMs / 60000) * 60000;
     const cumulativeVolume = parseInt(totalVolume, 10) || 0;
 
     const existing = store.liveCandles[tokenKey];
-    if (!existing || existing.minute !== currentMinute) {
+    // Self-healing: if an existing candle has prices diverging by >60% (e.g. index/stock price collision), reset it immediately
+    const isContaminated = existing && (
+        Math.abs(existing.open - price) / Math.min(existing.open, price) > 0.6 ||
+        Math.abs(existing.high - price) / Math.min(existing.high, price) > 0.6
+    );
+
+    if (!existing || existing.minute !== currentMinute || isContaminated) {
         store.liveCandles[tokenKey] = {
             open: price,
             high: price,
@@ -266,9 +299,20 @@ function upsertLiveMinuteCandle({
             readableTickTime: current.readableTickTime,
         });
     } else {
-        previous.high = Math.max(previous.high, current.high);
-        previous.low = Math.min(previous.low, current.low);
-        previous.close = current.close;
+        const isPreviousCorrupted = (
+            Math.abs(previous.high - price) / price > 0.4 ||
+            Math.abs(previous.open - price) / price > 0.4
+        );
+        if (isPreviousCorrupted) {
+            previous.open = price;
+            previous.high = price;
+            previous.low = price;
+            previous.close = price;
+        } else {
+            previous.high = Math.max(previous.high, current.high);
+            previous.low = Math.min(previous.low, current.low);
+            previous.close = current.close;
+        }
         previous.volume = current.volume;
         previous.tickTime = current.tickTime;
         previous.readableTickTime = current.readableTickTime;
@@ -285,8 +329,33 @@ function getAggregatedLiveCandle({
     interval,
     latestMarketData,
 }) {
-    const tokenKey = String(token || "");
+    let tokenKey = String(token || "");
     if (!tokenKey) return null;
+
+    const normExchange = String(exchange || latestMarketData?.exchange || "").toUpperCase();
+    const normSymbol = String(symbol || latestMarketData?.symbol || "").toUpperCase().replace(/-EQ$/, "").trim();
+    if (normExchange === "IDX_I" || normExchange === "INDEX" || normSymbol === "NIFTY" || normSymbol === "BANKNIFTY" || normSymbol.startsWith("NIFTY ")) {
+        const { INDICES } = require("../constants/stockSymbols");
+        const idx = INDICES.find(i => i.name === normSymbol || String(i.dhanToken) === tokenKey || String(i.token) === tokenKey);
+        if (idx) {
+            tokenKey = String(idx.token);
+        }
+    }
+
+    const refPrice = parseFloat(
+        latestMarketData?.last_traded_price ||
+        latestMarketData?.ltp ||
+        latestMarketData?.close ||
+        minuteCandle?.close ||
+        0
+    );
+
+    // Hard physical circuit breaker:
+    if (tokenKey === "13" && refPrice > 12000) {
+        tokenKey = "99926000";
+    } else if (tokenKey === "25" && refPrice > 10000) {
+        tokenKey = "99926009";
+    }
 
     const minuteCandle = store.liveCandles[tokenKey];
     const minutes = getIntervalMinutes(interval);
@@ -316,6 +385,20 @@ function getAggregatedLiveCandle({
         sourceCandles = [minuteCandle];
     }
     if (sourceCandles.length === 0) return null;
+
+    if (refPrice > 0 && sourceCandles.length > 0 && normExchange !== "IDX_I") {
+        const filtered = sourceCandles.filter(c => {
+            const highDiv = Math.abs(Number(c.high) - refPrice) / refPrice;
+            const openDiv = Math.abs(Number(c.open) - refPrice) / refPrice;
+            const lowDiv = Math.abs(Number(c.low) - refPrice) / refPrice;
+            return highDiv < 0.4 && openDiv < 0.4 && lowDiv < 0.4;
+        });
+        if (filtered.length > 0) {
+            sourceCandles = filtered;
+        } else if (minuteCandle && Math.abs(Number(minuteCandle.close) - refPrice) / refPrice < 0.4) {
+            sourceCandles = [minuteCandle];
+        }
+    }
 
     sourceCandles.sort((a, b) => a.minute - b.minute);
     const first = sourceCandles[0];
@@ -428,6 +511,16 @@ function getLiveChartCandle({
         historicalCandle ? null : fallbackPrice,
     ].map(Number).filter((value) => Number.isFinite(value) && value > 0);
 
+    const filteredHighCandidates = (fallbackPrice > 0 && exchangeKey !== "IDX_I")
+        ? highCandidates.filter(val => Math.abs(val - fallbackPrice) / fallbackPrice < 0.4)
+        : highCandidates;
+    const finalHigh = filteredHighCandidates.length > 0 ? Math.max(...filteredHighCandidates) : fallbackPrice;
+
+    const filteredLowCandidates = (fallbackPrice > 0 && exchangeKey !== "IDX_I")
+        ? lowCandidates.filter(val => Math.abs(val - fallbackPrice) / fallbackPrice < 0.4)
+        : lowCandidates;
+    const finalLow = filteredLowCandidates.length > 0 ? Math.min(...filteredLowCandidates) : fallbackPrice;
+
     const minute = Number(candle?.minute || fallbackCandle?.minute || 0);
 
     return {
@@ -439,8 +532,8 @@ function getLiveChartCandle({
         timestamp: candle?.timestamp || (minute > 0 ? new Date(minute) : undefined),
         time: candle?.time || (minute > 0 ? Math.floor(minute / 1000) : undefined),
         open,
-        high: Math.max(...highCandidates),
-        low: Math.min(...lowCandidates),
+        high: finalHigh,
+        low: finalLow,
         close,
         volume: Math.max(0, Number(candle?.volume || fallbackCandle?.volume || 0) || 0),
         minute: minute || candle?.minute,
@@ -510,7 +603,16 @@ function getRecentAggregatedLiveCandles({
     latestMarketData,
     buckets = 12,
 }) {
-    const tokenKey = String(token || "");
+    let tokenKey = String(token || "");
+    const normExchange = String(exchange || latestMarketData?.exchange || "").toUpperCase();
+    const normSymbol = String(symbol || latestMarketData?.symbol || "").toUpperCase().replace(/-EQ$/, "").trim();
+    if (normExchange === "IDX_I" || normExchange === "INDEX" || normSymbol === "NIFTY" || normSymbol === "BANKNIFTY" || normSymbol.startsWith("NIFTY ")) {
+        const { INDICES } = require("../constants/stockSymbols");
+        const idx = INDICES.find(i => i.name === normSymbol || String(i.dhanToken) === tokenKey || String(i.token) === tokenKey);
+        if (idx) {
+            tokenKey = String(idx.token);
+        }
+    }
     const history = store.liveMinuteHistory?.[tokenKey];
     if (!tokenKey || !(history instanceof Map) || history.size === 0) return [];
 

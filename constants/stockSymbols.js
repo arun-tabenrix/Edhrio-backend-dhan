@@ -73,21 +73,40 @@ const INDICES = Object.freeze([
     { name: "FINNIFTY", token: "99926037", dhanToken: "27", segment: "IDX_I", searchNames: ["Nifty Fin Services", "NIFTY FINANCIAL SERVICES", "FINNIFTY", "Finnifty"] }
 ]);
 
-function findIndexConfig(identifier) {
+function findDhanIndexConfig(dhanToken) {
+    if (!dhanToken) return null;
+    const clean = String(dhanToken).trim();
+    return INDICES.find(idx => String(idx.dhanToken) === clean) || null;
+}
+
+function findIndexConfig(identifier, exchange = null) {
     if (!identifier) return null;
     const clean = String(identifier).toUpperCase().replace(/-EQ$/, "").trim();
     const compact = clean.replace(/\s+/g, "");
-    return INDICES.find(idx => 
-        idx.name.toUpperCase() === clean ||
-        idx.name.replace(/\s+/g, "").toUpperCase() === compact ||
-        String(idx.token) === clean ||
-        String(idx.dhanToken) === clean ||
-        (idx.searchNames && idx.searchNames.some(sn => sn.toUpperCase() === clean || sn.replace(/\s+/g, "").toUpperCase() === compact))
-    ) || null;
+    const normExchange = exchange ? String(exchange).toUpperCase().trim() : null;
+    const isExplicitEquity = normExchange && ["NSE", "BSE", "MCX", "NFO", "BFO"].includes(normExchange);
+
+    return INDICES.find(idx => {
+        if (idx.name.toUpperCase() === clean || idx.name.replace(/\s+/g, "").toUpperCase() === compact) return true;
+        if (String(idx.token) === clean) return true;
+        if (idx.searchNames && idx.searchNames.some(sn => sn.toUpperCase() === clean || sn.replace(/\s+/g, "").toUpperCase() === compact)) return true;
+        // Never match short integer dhanTokens (e.g. "13", "25") if this is known to be an equity exchange
+        if (!isExplicitEquity && String(idx.dhanToken) === clean) {
+            if (/^\d{1,4}$/.test(clean)) {
+                return normExchange === "IDX_I" || normExchange === "INDEX";
+            }
+            return true;
+        }
+        return false;
+    }) || null;
 }
 
 function isIndexSymbol(symbol) {
-    return Boolean(findIndexConfig(symbol));
+    if (!symbol) return false;
+    const clean = String(symbol).toUpperCase().replace(/-EQ$/, "").trim();
+    // Do not treat pure short numbers like "13" as index symbols
+    if (/^\d{1,4}$/.test(clean)) return false;
+    return Boolean(findIndexConfig(clean));
 }
 
 module.exports = {
@@ -95,6 +114,7 @@ module.exports = {
     MANUAL_MAP,
     INDICES,
     findIndexConfig,
+    findDhanIndexConfig,
     isIndexSymbol,
     userSymbols: USER_SYMBOLS,
     manualMap: MANUAL_MAP,

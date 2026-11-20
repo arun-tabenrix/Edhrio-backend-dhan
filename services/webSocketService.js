@@ -220,16 +220,27 @@ function formatDhanTick(data) {
     const securityId = String(data.securityId || data.token || "");
     if (!securityId) return null;
 
-    const { findIndexConfig } = require("../constants/stockSymbols");
+    const { findIndexConfig, findDhanIndexConfig } = require("../constants/stockSymbols");
     const seg = data.exchangeSegment !== undefined ? Number(data.exchangeSegment) : null;
     const isExplicitIndex = seg === 0 || data.exchange === "IDX_I" || data.exchangeSegment === "IDX_I";
 
-    let symbol = store.tokenToName[securityId] || securityId;
-    let exchange = store.tokenToExchange[securityId] || "NSE";
+    const SEG_MAP = {
+        0: "IDX_I",
+        1: "NSE",
+        2: "NFO",
+        3: "NSE_CURR",
+        4: "BSE",
+        5: "MCX",
+        7: "BSE_CURR",
+        8: "BFO"
+    };
+
+    let exchange = (seg !== null && SEG_MAP[seg]) ? SEG_MAP[seg] : (store.tokenToExchange[securityId] || "NSE");
+    let symbol = store.tokenToName[`${exchange}:${securityId}`] || store.tokenToName[securityId] || securityId;
 
     const indexConfig = isExplicitIndex
-        ? findIndexConfig(securityId)
-        : (exchange === "IDX_I" ? findIndexConfig(securityId) : null);
+        ? (findDhanIndexConfig(securityId) || findIndexConfig(securityId, "IDX_I"))
+        : (exchange === "IDX_I" ? (findDhanIndexConfig(securityId) || findIndexConfig(securityId, "IDX_I")) : null);
 
     if (indexConfig && (isExplicitIndex || exchange === "IDX_I")) {
         symbol = indexConfig.name;
@@ -244,10 +255,27 @@ function formatDhanTick(data) {
     const volume = Number(data.volume ?? data.v ?? data.vol ?? data.day_volume ?? 0);
     const avgPrice = Number(data.atp ?? data.avgPrice ?? data.avg_price ?? ltp);
 
+    // Hard physical sanity check:
+    // Security ID 13 on Dhan is NIFTY 50 on IDX_I (~25k) and ABB on NSE (~7k).
+    // Security ID 25 on Dhan is BANKNIFTY on IDX_I (~63k) and ADANIENT on NSE (~2.3k).
+    let effectiveIndexConfig = indexConfig;
+    if (!effectiveIndexConfig) {
+        if (securityId === "13" && ltp > 12000) {
+            effectiveIndexConfig = findDhanIndexConfig("13");
+        } else if (securityId === "25" && ltp > 10000) {
+            effectiveIndexConfig = findDhanIndexConfig("25");
+        }
+    }
+
+    if (effectiveIndexConfig && (isExplicitIndex || exchange === "IDX_I" || ltp > 10000)) {
+        symbol = effectiveIndexConfig.name;
+        exchange = "IDX_I";
+    }
+
     const formatted = {
         symbol: symbol,
-        token: (indexConfig && exchange === "IDX_I") ? indexConfig.token : securityId,
-        dhanToken: indexConfig ? indexConfig.dhanToken : undefined,
+        token: (effectiveIndexConfig && exchange === "IDX_I") ? effectiveIndexConfig.token : securityId,
+        dhanToken: effectiveIndexConfig ? effectiveIndexConfig.dhanToken : undefined,
         exchange: exchange,
         last_traded_price: ltp.toFixed(2),
         open_price_day: open.toFixed(2),
@@ -283,7 +311,9 @@ function formatDhanTick(data) {
     }
 
     upsertLiveMinuteCandle({
-        token: securityId,
+        token: formatted.token,
+        symbol: formatted.symbol,
+        exchange: formatted.exchange,
         ltp,
         totalVolume: volume,
         exchangeTime: formatted.exchange_timestamp,
@@ -436,6 +466,12 @@ async function startWebSocketConnection(loginData, io) {
 
                 store.lastTickTime = Date.now();
 
+                // Dispatch to On-Demand Option Subscription Manager
+                try {
+                    const optionSubManager = require('./optionSubscriptionManager');
+                    optionSubManager.handleIncomingTick(tick);
+                } catch (e) { }
+
                 const formatted = formatDhanTick(tick);
                 if (!formatted) return;
 
@@ -521,17 +557,29 @@ async function startWebSocketConnection(loginData, io) {
                     fallbackCandle: minuteCandle,
                 });
                 if (candle) {
+                    const ltpNum = parseFloat(formatted.last_traded_price || candle.close || 0);
+                    let candleOpen = Number(candle.open);
+                    let candleHigh = Number(candle.high);
+                    let candleLow = Number(candle.low);
+                    let candleClose = Number(candle.close);
+                    if (ltpNum > 0 && formatted.exchange !== "IDX_I") {
+                        if (Math.abs(candleOpen - ltpNum) / ltpNum > 0.4) candleOpen = ltpNum;
+                        if (Math.abs(candleHigh - ltpNum) / ltpNum > 0.4) candleHigh = ltpNum;
+                        if (Math.abs(candleLow - ltpNum) / ltpNum > 0.4) candleLow = ltpNum;
+                        if (Math.abs(candleClose - ltpNum) / ltpNum > 0.4) candleClose = ltpNum;
+                    }
+
                     const tickVolume = candle.volume > 0 ? candle.volume : Number(formatted.last_traded_quantity || 0);
                     const tickTimeMs = Date.now();
                     const payloadTickTimeMs = getMonotonicLiveTickTimeMs(formatted.symbol, formatted.exchange, tickTimeMs);
                     const tickTimeIso = new Date(payloadTickTimeMs).toISOString();
                     const compactRaw = buildCompactLiveRawPayload(formatted, {
                         datetime: tickTimeIso,
-                        open: candle.open,
-                        high: candle.high,
-                        low: candle.low,
-                        close: candle.close,
-                        last_traded_price: formatted.last_traded_price || candle.close,
+                        open: candleOpen,
+                        high: candleHigh,
+                        low: candleLow,
+                        close: candleClose,
+                        last_traded_price: formatted.last_traded_price || candleClose,
                     });
                     const tickPayload = {
                         token: cleanToken,
@@ -544,10 +592,10 @@ async function startWebSocketConnection(loginData, io) {
                             time: Math.floor(payloadTickTimeMs / 1000),
                             tickTime: tickTimeIso,
                             readableTickTime: toIstReadable(payloadTickTimeMs),
-                            open: candle.open,
-                            high: candle.high,
-                            low: candle.low,
-                            close: candle.close,
+                            open: candleOpen,
+                            high: candleHigh,
+                            low: candleLow,
+                            close: candleClose,
                             interval: candle.interval || LIVE_TICK_CHART_INTERVAL,
                             last_traded_price: formatted.last_traded_price,
                             volume: tickVolume
@@ -562,16 +610,16 @@ async function startWebSocketConnection(loginData, io) {
                     const fullOverview = {
                         ...sanitizeRawTickForPayload(formatted),
                         ...bestFive,
-                        open: candle.open,
-                        high: candle.high,
-                        low: candle.low,
-                        close: candle.close,
+                        open: candleOpen,
+                        high: candleHigh,
+                        low: candleLow,
+                        close: candleClose,
                         interval: candle.interval || LIVE_TICK_CHART_INTERVAL,
                         volume: tickVolume,
                         datetime: tickTimeIso,
                         exchange_feed_time: formatted.readable_timestamp,
                         exchange_trade_time: formatted.readable_timestamp,
-                        last_traded_price: formatted.last_traded_price || candle.close,
+                        last_traded_price: formatted.last_traded_price || candleClose,
                     };
 
                     emitToTickRoom(io, formatted.symbol, EVENTS.STRATEGY_LIVE_TICK, {
@@ -715,7 +763,7 @@ async function manageWebSocket(loginData, io) {
     }
 }
 
-module.exports = { startWebSocketConnection, manageWebSocket, isNSEOpen, isMCXOpen, isAnyMarketOpen };
+module.exports = { startWebSocketConnection, manageWebSocket, isNSEOpen, isMCXOpen, isAnyMarketOpen, formatDhanTick };
 
 setInterval(() => {
     if (!isAnyMarketOpen() || !global.socketIoInstance) return;
