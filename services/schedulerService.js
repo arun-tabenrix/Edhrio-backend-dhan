@@ -5,11 +5,14 @@ const smartApi = require('./smartApi');
 const { getCandlesWithCache, formatDate } = require('./dbService');
 const { startWebSocketConnection, manageWebSocket, isAnyMarketOpen } = require('./webSocketService');
 const { startPostMarketCandleRepair } = require('./postMarketCandleRepairService');
+const { startDailyIntradayOptionsScheduler } = require('../scripts/daily_intraday_options_ingestor');
 
 function startSchedulers() {
     startPostMarketCandleRepair();
+    startDailyIntradayOptionsScheduler();
 
-    // 1. Save Aggregated Candles to DB every 60 seconds (Only if market is open)
+    // 1. Save Aggregated Candles to DB every 60 seconds (Disabled per user request - 1m candles inserted via script only)
+    /*
     setInterval(async () => {
         if (!isAnyMarketOpen()) return; // Skip during off-hours
 
@@ -55,6 +58,7 @@ function startSchedulers() {
             console.error("[Aggregator] DB Save Error:", err.message);
         }
     }, 60000);
+    */
 
     // 1.5 Trading Engine Scanner (Every 60 Seconds)
     let isScanning = false;
@@ -124,19 +128,19 @@ function startSchedulers() {
     }, 60000);
 
     // 2. Background Sync for 1-minute Gaps (Every 5 minutes)
-    setInterval(async () => {
-        return; // Temporarily Disabled: Causes Angel API Rate Limits & Server Stall
-        if (!smartApi.access_token || store.stocks.length === 0) return;
-        const sample = store.stocks.sort(() => 0.5 - Math.random()).slice(0, 5);
-        for (const stock of sample) {
-            try {
-                await getCandlesWithCache(stock.name, stock.token, stock.segment || "NSE", "ONE_MINUTE", null, null);
-                await new Promise(r => setTimeout(r, 1000));
-            } catch (err) {
-                console.error(`[Sync-1m] Failed for ${stock.name}:`, err.message);
-            }
-        }
-    }, 300000);
+    // setInterval(async () => {
+    //     return; // Temporarily Disabled: Causes Angel API Rate Limits & Server Stall
+    //     if (!smartApi.access_token || store.stocks.length === 0) return;
+    //     const sample = store.stocks.sort(() => 0.5 - Math.random()).slice(0, 5);
+    //     for (const stock of sample) {
+    //         try {
+    //             await getCandlesWithCache(stock.name, stock.token, stock.segment || "NSE", "ONE_MINUTE", null, null);
+    //             await new Promise(r => setTimeout(r, 1000));
+    //         } catch (err) {
+    //             console.error(`[Sync-1m] Failed for ${stock.name}:`, err.message);
+    //         }
+    //     }
+    // }, 300000);
 
     // 3. Background Sync for 5-minute Candles (Every 10 minutes)
     setInterval(async () => {

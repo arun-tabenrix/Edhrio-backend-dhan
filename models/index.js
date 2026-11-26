@@ -45,9 +45,4 @@ if (db.DailyOptions) {
   db.DailyOptionData = db.DailyOptions;
 }
 
-// Alias legacy OptionsChainData to the updated OptionsChain model (mapping to options_chain table)
-if (db.OptionsChain) {
-  db.OptionsChainData = db.OptionsChain;
-}
-
 module.exports = db;

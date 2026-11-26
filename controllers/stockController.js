@@ -920,99 +920,40 @@ const syncOptionsChainHistory = async (req, res) => {
 
 const getHistoricalOptionChain = async (req, res) => {
     try {
-        let { symbol, timestamp, fromDate, toDate, fromdate, todate, interval = "FIVE_MINUTE" } = req.query;
-        if (!symbol) {
-            return res.status(400).json({ success: false, message: "Symbol is required" });
-        }
+        const { getHistoricalExpiredOptions } = require("../services/optionChainHistoricalService");
 
-        const { formatDate } = require('../services/dbService');
+        const symbol = req.query.symbol || req.query.stockName;
+        const expiry = req.query.expiry || req.query.expiry_date || req.query.expiryDate;
+        const atm = req.query.atm || req.query.strike_atm || req.query.strikeAtm;
+        const optionType = req.query.optionType || req.query.option_type || req.query.type;
+        const fromDate = req.query.fromDate || req.query.fromdate;
+        const toDate = req.query.toDate || req.query.todate;
+        const page = req.query.page;
+        const limit = req.query.limit;
+        const sortOrder = req.query.sortOrder || req.query.order || req.query.sort;
+        const format = req.query.format || req.query.view;
 
-        let finalFromDate = fromDate || fromdate;
-        let finalToDate = toDate || todate;
-
-        if (!timestamp && (!finalFromDate || !finalToDate)) {
-            return res.status(400).json({ success: false, message: "Either 'timestamp' OR 'fromDate' and 'toDate' are required" });
-        }
-
-        // Auto-append market times if only Date (YYYY-MM-DD) is provided
-        if (finalFromDate && finalFromDate.length === 10) {
-            finalFromDate = formatDate(new Date(finalFromDate), "09:15", interval);
-        }
-        if (finalToDate && finalToDate.length === 10) {
-            finalToDate = formatDate(new Date(finalToDate), "15:30", interval);
-        }
-
-        const uSym = symbol.toUpperCase().trim();
-        return res.status(404).json({
-            status: false,
-            message: `Historical option chain candle table (optionChains) has been deprecated and removed. Please use /api/options/data-table.`
+        const result = await getHistoricalExpiredOptions({
+            symbol: symbol ? String(symbol).trim() : '',
+            expiry: expiry ? String(expiry).trim() : '',
+            atm: atm ? String(atm).trim() : '',
+            optionType: optionType ? String(optionType).trim() : undefined,
+            fromDate,
+            toDate,
+            page,
+            limit,
+            sortOrder,
+            format
         });
 
-        // 3. Group by timestamp
-        const groupedByTime = {};
-
-        candles.forEach(c => {
-            const timeKey = c.timestamp.toISOString();
-            if (!groupedByTime[timeKey]) {
-                groupedByTime[timeKey] = {}; // strikeMap for this timestamp
-            }
-
-            const opt = allOptions.find(o => o.token === c.token);
-            if (!opt) return;
-
-            const strike = parseFloat(opt.strike) / 100;
-            if (!groupedByTime[timeKey][strike]) {
-                groupedByTime[timeKey][strike] = { strike, call: null, put: null };
-            }
-
-            const formatted = {
-                symbol: opt.symbol,
-                token: opt.token,
-                open: c.open,
-                high: c.high,
-                low: c.low,
-                close: c.close,
-                volume: c.volume
-            };
-
-            if (opt.symbol.endsWith("CE")) groupedByTime[timeKey][strike].call = formatted;
-            else if (opt.symbol.endsWith("PE")) groupedByTime[timeKey][strike].put = formatted;
-        });
-
-        // 4. Format output
-        const allTimestamps = Object.keys(groupedByTime).sort();
-        const totalTimestamps = allTimestamps.length;
-        const dataRangeFrom = totalTimestamps > 0 ? allTimestamps[0] : null;
-        const dataRangeTo = totalTimestamps > 0 ? allTimestamps[totalTimestamps - 1] : null;
-
-        // If only a single timestamp was requested, return a simplified structure
-        if (timestamp && totalTimestamps === 1) {
-            const timeKey = allTimestamps[0];
-            const sortedChain = Object.values(groupedByTime[timeKey]).sort((a, b) => a.strike - b.strike);
-            return res.json({
-                status: true,
-                symbol: uSym,
-                timestamp: timeKey,
-                count: sortedChain.length,
-                chain: sortedChain
-            });
+        if (!result.success) {
+            return res.status(400).json(result);
         }
 
-        res.json({
-            status: true,
-            metadata: {
-                symbol: uSym,
-                interval: interval,
-                totalTimestamps: totalTimestamps,
-                dataRangeFrom: dataRangeFrom,
-                dataRangeTo: dataRangeTo,
-                requestedRange: { from: fromDate, to: toDate }
-            },
-            data: groupedByTime
-        });
+        return res.status(200).json(result);
     } catch (error) {
         console.error("Error in getHistoricalOptionChain:", error);
-        res.status(500).json({ status: false, message: error.message });
+        return res.status(500).json({ success: false, message: error.message });
     }
 };
 

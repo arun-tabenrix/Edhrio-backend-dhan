@@ -1,5 +1,5 @@
 const { Op } = require("sequelize");
-const { OptionsChain, sequelize } = require("../models");
+const { ExpiredOptions, sequelize } = require("../models");
 
 // In-memory cache for unique symbols and expiries
 let cachedSymbols = null;
@@ -32,6 +32,7 @@ exports.getDataTable = async (req, res) => {
         const stockName = req.query.stockName || req.query.symbol;
         const expiryDate = req.query.expiry_date || req.query.expiryDate || req.query.expiry;
         const selectedDate = req.query.date || req.query.selectedDate;
+        const optionType = req.query.optionType || req.query.option_type || req.query.type;
 
         if (stockName && stockName !== "All Stocks") {
             whereClause.symbol = String(stockName).toUpperCase();
@@ -50,6 +51,16 @@ exports.getDataTable = async (req, res) => {
             };
         }
 
+        // Support CE/CALL and PE/PUT seamlessly in Data Table
+        if (optionType && String(optionType).trim().toUpperCase() !== "ALL") {
+            const rawOpt = String(optionType).trim().toUpperCase();
+            if (rawOpt === "CE" || rawOpt === "CALL") {
+                whereClause.option_type = { [Op.in]: ["CALL", "CE"] };
+            } else if (rawOpt === "PE" || rawOpt === "PUT") {
+                whereClause.option_type = { [Op.in]: ["PUT", "PE"] };
+            }
+        }
+
         const sortBy = req.query.sortBy || "strike";
         const sortOrder = req.query.sortOrder === "DESC" ? "DESC" : "ASC";
 
@@ -62,10 +73,10 @@ exports.getDataTable = async (req, res) => {
             queryOptions.limit = limit;
         }
 
-        const rows = await OptionsChain.findAll(queryOptions);
+        const rows = await ExpiredOptions.findAll(queryOptions);
         const totalRecords = fetchAll
             ? rows.length
-            : await OptionsChain.count({ where: whereClause });
+            : await ExpiredOptions.count({ where: whereClause });
 
         return res.status(200).json({
             success: true,
@@ -75,6 +86,7 @@ exports.getDataTable = async (req, res) => {
                 stockName: stockName || null,
                 expiry: expiryDate || null,
                 date: selectedDate || null,
+                optionType: optionType || null,
             },
             data: rows,
         });
@@ -95,7 +107,7 @@ exports.getUniqueSymbols = async (req, res) => {
         }
 
         const [results] = await sequelize.query(`
-            SELECT DISTINCT symbol FROM options_chain ORDER BY symbol ASC;
+            SELECT DISTINCT symbol FROM expired_options ORDER BY symbol ASC;
         `);
 
         const symbolList = results.map((s) => s.symbol).filter(Boolean);
@@ -110,39 +122,73 @@ exports.getUniqueSymbols = async (req, res) => {
 };
 
 /**
- * Fetch unique expiry dates from `options_chain`
+ * Fetch unique expiry dates from `expired_options`
+ * Endpoint: GET /api/options/expiries
+ * Query params (optional):
+ *   - symbol or stockName: filter expiries for a particular symbol (e.g. 'TMPV', 'ABB')
+ *   - order or sortOrder: 'DESC' (default) or 'ASC'
  */
 exports.getUniqueExpiries = async (req, res) => {
     try {
-        const stockName = req.query.stockName && req.query.stockName !== "All Stocks"
-            ? req.query.stockName
-            : "all";
+        const symbol = req.query.symbol || req.query.stockName;
+        const stockName = (symbol && symbol !== "All Stocks") ? String(symbol).toUpperCase().trim() : "all";
+        const order = String(req.query.order || req.query.sortOrder || "DESC").toUpperCase() === "ASC" ? "ASC" : "DESC";
+        const cacheKey = `${stockName}_${order}`;
         const now = Date.now();
 
-        if (cachedExpiries[stockName] && now - cachedExpiries[stockName].timestamp < EXPIRIES_CACHE_DURATION) {
-            return res.status(200).json({ success: true, data: cachedExpiries[stockName].data });
+        if (cachedExpiries[cacheKey] && now - cachedExpiries[cacheKey].timestamp < EXPIRIES_CACHE_DURATION) {
+            return res.status(200).json({ 
+                success: true, 
+                count: cachedExpiries[cacheKey].data.length, 
+                data: cachedExpiries[cacheKey].data 
+            });
         }
 
-        let query = `SELECT DISTINCT expiry FROM options_chain ORDER BY expiry ASC;`;
+        const op = order === "ASC" ? ">" : "<";
+        let query = "";
         const replacements = {};
 
         if (stockName !== "all") {
-            query = `SELECT DISTINCT expiry FROM options_chain WHERE symbol = :stockName ORDER BY expiry ASC;`;
+            query = `
+                WITH RECURSIVE t AS (
+                    (SELECT expiry FROM public.expired_options WHERE symbol = :stockName ORDER BY expiry ${order} LIMIT 1)
+                    UNION ALL
+                    SELECT (SELECT expiry FROM public.expired_options WHERE symbol = :stockName AND expiry ${op} t.expiry ORDER BY expiry ${order} LIMIT 1)
+                    FROM t
+                    WHERE t.expiry IS NOT NULL
+                )
+                SELECT expiry FROM t WHERE expiry IS NOT NULL;
+            `;
             replacements.stockName = stockName;
+        } else {
+            query = `
+                WITH RECURSIVE t AS (
+                    (SELECT expiry FROM public.expired_options ORDER BY expiry ${order} LIMIT 1)
+                    UNION ALL
+                    SELECT (SELECT expiry FROM public.expired_options WHERE expiry ${op} t.expiry ORDER BY expiry ${order} LIMIT 1)
+                    FROM t
+                    WHERE t.expiry IS NOT NULL
+                )
+                SELECT expiry FROM t WHERE expiry IS NOT NULL;
+            `;
         }
 
         const [results] = await sequelize.query(query, { replacements });
         const expiryList = results.map((e) => e.expiry).filter(Boolean);
 
-        cachedExpiries[stockName] = {
+        cachedExpiries[cacheKey] = {
             data: expiryList,
             timestamp: now,
         };
 
-        return res.status(200).json({ success: true, data: expiryList });
+        return res.status(200).json({ 
+            success: true, 
+            count: expiryList.length, 
+            data: expiryList 
+        });
     } catch (error) {
         console.error("Error fetching unique expiries:", error);
-        return res.status(500).json({ success: false, message: "Internal Server Error" });
+        return res.status(500).json({ success: false, message: "Internal Server Error", error: error.message });
     }
 };
 
@@ -172,3 +218,57 @@ exports.ingestDumpData = async (req, res) => {
 };
 
 exports.clearOptionChainCache = clearOptionChainCache;
+
+/**
+ * REST API to get historical option chain data for expired contracts only.
+ * Mandatory query parameters: symbol, expiry, atm (e.g. ATM, ATM+1, ATM-1).
+ * (optionType is optional - omitted by default to return interleaved CALL and PUT).
+ * Always returns all available expiry dates at the start of the response ("expiry_dates": [...]).
+ * Missing/unavailable data fields are safely formatted as "NA".
+ */
+exports.getHistoricalExpiredOptionChain = async (req, res) => {
+    try {
+        const { getHistoricalExpiredOptions } = require("../services/optionChainHistoricalService");
+
+        const symbol = req.query.symbol || req.query.stockName;
+        const expiry = req.query.expiry || req.query.expiry_date || req.query.expiryDate;
+        const atm = req.query.atm || req.query.strike_atm || req.query.strikeAtm;
+        const optionType = req.query.optionType || req.query.option_type || req.query.type;
+        const fromDate = req.query.fromDate || req.query.fromdate;
+        const toDate = req.query.toDate || req.query.todate;
+        const page = req.query.page;
+        const limit = req.query.limit;
+        const sortOrder = req.query.sortOrder || req.query.order || req.query.sort;
+        const format = req.query.format || req.query.view;
+
+        const result = await getHistoricalExpiredOptions({
+            symbol: symbol ? String(symbol).trim() : '',
+            expiry: expiry ? String(expiry).trim() : '',
+            atm: atm ? String(atm).trim() : '',
+            optionType: optionType ? String(optionType).trim() : undefined,
+            fromDate,
+            toDate,
+            page,
+            limit,
+            sortOrder,
+            format
+        });
+
+        if (!result.success) {
+            return res.status(400).json(result);
+        }
+
+        return res.status(200).json(result);
+    } catch (error) {
+        console.error("Error fetching historical expired option chain:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Internal Server Error",
+            error: error.message
+        });
+    }
+};
+
+// Alias for seamless backward compatibility
+exports.getHistoricalOptionChain = exports.getHistoricalExpiredOptionChain;
+

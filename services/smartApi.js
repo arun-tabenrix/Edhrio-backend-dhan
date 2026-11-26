@@ -9,7 +9,7 @@ const base_url = process.env.DHAN_API_BASE_URL || "https://api.dhan.co/v2";
 function getExchangeSegment(exchange, symbol) {
     const ex = String(exchange || "NSE").toUpperCase();
     const sym = String(symbol || "").toUpperCase();
-    
+
     if (ex === "NSE") {
         const indices = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"];
         if (indices.some(idx => sym.startsWith(idx))) {
@@ -43,22 +43,22 @@ function getInstrumentType(exchange, symbol) {
         }
         return "EQUITY";
     }
-    
+
     if (ex === "NFO" || ex === "BFO" || ex === "NSE_FNO" || ex === "BSE_FNO") {
         const isOption = sym.endsWith("CE") || sym.endsWith("PE") || /\d{5}[CP]E$/.test(sym);
         const isIndex = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"].some(idx => sym.startsWith(idx));
-        
+
         if (isOption) {
             return isIndex ? "OPTIDX" : "OPTSTK";
         } else {
             return isIndex ? "FUTIDX" : "FUTSTK";
         }
     }
-    
+
     if (ex === "MCX" || ex === "MCX_COMM") {
         return "FUTCOM";
     }
-    
+
     return "EQUITY";
 }
 
@@ -78,7 +78,7 @@ async function getCandleData({ exchange, symboltoken, interval, fromdate, todate
     const targetSymbol = symbol || store.tokenToName[symboltoken] || "";
     const segment = getExchangeSegment(exchange, targetSymbol);
     const instrument = getInstrumentType(exchange, targetSymbol);
-    
+
     const formatDate = (dateStr) => {
         if (!dateStr) return "";
         const parts = dateStr.split(" ");
@@ -171,7 +171,7 @@ async function getCandleData({ exchange, symboltoken, interval, fromdate, todate
                 }
             }
         }
-        console.error(`[Dhan smartApi] getCandleData failed for ${targetSymbol || symboltoken}:`, error.message);
+        console.error(`[Dhan HQ] getCandleData failed for ${targetSymbol || symboltoken}:`, error.message);
         return { status: false, message: error.message, data: null };
     }
 }
@@ -186,7 +186,7 @@ async function marketData(params) {
         else if (exchange === "NFO") segment = "NSE_FNO";
         else if (exchange === "BSE") segment = "BSE_EQ";
         else if (exchange === "MCX") segment = "MCX_COMM";
-        
+
         payload[segment] = tokens.map(Number);
     }
 
@@ -298,7 +298,7 @@ async function marketData(params) {
                 return { status: false, message: "Rate limit backoff active", data: { fetched: [] } };
             }
         }
-        console.error(`[Dhan smartApi] marketData failed:`, error.message);
+        console.error(`[Dhan HQ] marketData failed:`, error.message);
         return { status: false, message: error.message, data: { fetched: [] } };
     }
 }
