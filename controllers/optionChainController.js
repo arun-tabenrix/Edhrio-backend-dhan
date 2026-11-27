@@ -221,8 +221,8 @@ exports.clearOptionChainCache = clearOptionChainCache;
 
 /**
  * REST API to get historical option chain data for expired contracts only.
- * Mandatory query parameters: symbol, expiry, atm (e.g. ATM, ATM+1, ATM-1).
- * (optionType is optional - omitted by default to return interleaved CALL and PUT).
+ * Mandatory query parameters: symbol, timestamp (for example: 2026-04-01 09:15:00).
+ * (expiry, atm, optionType are optional filters).
  * Always returns all available expiry dates at the start of the response ("expiry_dates": [...]).
  * Missing/unavailable data fields are safely formatted as "NA".
  */
@@ -231,6 +231,7 @@ exports.getHistoricalExpiredOptionChain = async (req, res) => {
         const { getHistoricalExpiredOptions } = require("../services/optionChainHistoricalService");
 
         const symbol = req.query.symbol || req.query.stockName;
+        const timestamp = req.query.timestamp || req.query.datetime || req.query.date || req.query.time;
         const expiry = req.query.expiry || req.query.expiry_date || req.query.expiryDate;
         const atm = req.query.atm || req.query.strike_atm || req.query.strikeAtm;
         const optionType = req.query.optionType || req.query.option_type || req.query.type;
@@ -243,8 +244,9 @@ exports.getHistoricalExpiredOptionChain = async (req, res) => {
 
         const result = await getHistoricalExpiredOptions({
             symbol: symbol ? String(symbol).trim() : '',
-            expiry: expiry ? String(expiry).trim() : '',
-            atm: atm ? String(atm).trim() : '',
+            timestamp: timestamp ? String(timestamp).trim() : '',
+            expiry: expiry ? String(expiry).trim() : undefined,
+            atm: atm ? String(atm).trim() : undefined,
             optionType: optionType ? String(optionType).trim() : undefined,
             fromDate,
             toDate,

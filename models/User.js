@@ -43,6 +43,11 @@ module.exports = (sequelize, DataTypes) => {
       as: 'strategies',
       onDelete: 'CASCADE',
     });
+    User.hasOne(models.UserConfig, {
+      foreignKey: 'userId',
+      as: 'config',
+      onDelete: 'CASCADE',
+    });
   };
   return User;
 };

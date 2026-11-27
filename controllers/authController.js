@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { User } = require('../models');
+const { User, UserConfig, sequelize } = require('../models');
+const { createDefaultUserConfig } = require('../utils/userConfigSchema');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN;
@@ -48,13 +49,22 @@ const register = async (req, res) => {
 
         const hashedPassword = await bcrypt.hash(password, 12);
 
-        const user = await User.create({
-            firstName: firstName,
-            lastName: lastName,
-            email: email.toLowerCase(),
-            password: hashedPassword,
-            mobile: mobile,
-            verified: false,
+        const user = await sequelize.transaction(async (transaction) => {
+            const createdUser = await User.create({
+                firstName: firstName,
+                lastName: lastName,
+                email: email.toLowerCase(),
+                password: hashedPassword,
+                mobile: mobile,
+                verified: false,
+            }, { transaction });
+
+            await UserConfig.create({
+                userId: createdUser.id,
+                ...createDefaultUserConfig(),
+            }, { transaction });
+
+            return createdUser;
         });
 
         const token = jwt.sign(

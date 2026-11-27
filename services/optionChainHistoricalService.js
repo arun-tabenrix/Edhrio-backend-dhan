@@ -94,6 +94,56 @@ function formatCustomDateString(val) {
 }
 
 /**
+ * Normalizes user-supplied timestamp string into standard PostgreSQL format: 'YYYY-MM-DD HH:mm:ss'.
+ * Handles:
+ *   "2026-04-01 09:15:00" -> "2026-04-01 09:15:00"
+ *   "2026-04-01 09:15"    -> "2026-04-01 09:15:00"
+ *   "2026-04-01T09:15:00" -> "2026-04-01 09:15:00"
+ *   "2026-04-01+09:15:00" -> "2026-04-01 09:15:00"
+ *   "2024-02-28T03:45:00.000Z" (UTC) -> "2024-02-28 09:15:00" (IST)
+ */
+function normalizeTimestampInput(input) {
+    if (!input || !String(input).trim()) return null;
+    let str = String(input).trim();
+
+    // Replace '+' from URL encoding if any (e.g. '2026-04-01+09:15:00')
+    if (str.includes('+') && !str.includes('T') && !str.includes('+05')) {
+        str = str.replace(/\+/g, ' ');
+    }
+
+    // If ISO with Z (UTC) or offset, convert to IST (+5:30)
+    if (str.toUpperCase().endsWith('Z') || str.includes('+05:30') || str.includes('+0530')) {
+        const d = new Date(str);
+        if (!isNaN(d.getTime())) {
+            const istTime = new Date(d.getTime() + (330 + d.getTimezoneOffset()) * 60000);
+            const year = istTime.getFullYear();
+            const month = String(istTime.getMonth() + 1).padStart(2, '0');
+            const day = String(istTime.getDate()).padStart(2, '0');
+            const hours = String(istTime.getHours()).padStart(2, '0');
+            const minutes = String(istTime.getMinutes()).padStart(2, '0');
+            const seconds = String(istTime.getSeconds()).padStart(2, '0');
+            return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+        }
+    }
+
+    // If ISO with 'T' e.g. 2026-04-01T09:15:00
+    if (str.includes('T')) {
+        str = str.replace('T', ' ');
+    }
+
+    const parts = str.split(' ');
+    const datePart = parts[0];
+    let timePart = parts[1] || '09:15:00';
+
+    const timeSegments = timePart.split(':');
+    const hh = String(timeSegments[0] || '09').padStart(2, '0');
+    const mm = String(timeSegments[1] || '15').padStart(2, '0');
+    const ss = String(timeSegments[2] || '00').padStart(2, '0');
+
+    return `${datePart} ${hh}:${mm}:${ss}`;
+}
+
+/**
  * Normalizes user-supplied ATM query string into standard format.
  * Examples:
  *   "ATM" / "0" / "atm" -> "ATM"
@@ -163,22 +213,24 @@ async function getExpiredExpiryDates() {
 /**
  * Main service to fetch historical expired option chain data.
  *
- * Mandatory parameters: symbol, expiry, atm (optionType is completely optional or omitted to return both CALL and PUT)
+ * Mandatory parameters: symbol, timestamp (for example: '2026-04-01 09:15:00')
+ * Optional filters: expiry, atm (e.g. 'ATM', 'ATM+1'), optionType ('CALL' / 'PUT' / 'ALL')
+ *
  * @param {Object} options
- * @param {string} options.symbol - Underlying symbol (e.g. 'ABB', '360ONE') [MANDATORY]
- * @param {string} options.expiry - Target expired expiry date (YYYY-MM-DD) [MANDATORY]
- * @param {string} options.atm - Moneyness tier (e.g. 'ATM', 'ATM+1', 'ATM-1', 'ATM+2', 'ATM-2') [MANDATORY]
- * @param {string} [options.optionType] - Optional filter ('CE', 'PE', 'CALL', 'PUT', or 'ALL'). If omitted, returns both CALL and PUT.
- * @param {string} [options.fromDate] - Filter snapshots from this timestamp
- * @param {string} [options.toDate] - Filter snapshots to this timestamp
+ * @param {string} options.symbol - Underlying symbol (e.g. 'TMPV', 'WIPRO') [MANDATORY]
+ * @param {string} options.timestamp - Snapshot timestamp (e.g. '2026-04-01 09:15:00') [MANDATORY]
+ * @param {string} [options.expiry] - Optional filter by expiry date (YYYY-MM-DD)
+ * @param {string} [options.atm] - Optional filter by moneyness tier (e.g. 'ATM', 'ATM+1', 'ATM-1')
+ * @param {string} [options.optionType] - Optional filter ('CE', 'PE', 'CALL', 'PUT', or 'ALL'). If omitted, returns interleaved CALL and PUT.
  * @param {number|string} [options.page=1] - 1-based page number for pagination
  * @param {number|string} [options.limit=15] - Records per page (default 15, or 'all')
- * @param {string} [options.sortOrder='ASC'] - Sort direction by timestamp ('ASC' or 'DESC')
- * @param {string} [options.format='flat'] - 'flat' (interleaved CALL, PUT, CALL, PUT) or 'paired' (matrix side-by-side per snapshot)
+ * @param {string} [options.sortOrder='ASC'] - Sort direction by strike ('ASC' or 'DESC')
+ * @param {string} [options.format='flat'] - 'flat' (interleaved CALL, PUT, CALL, PUT) or 'paired' (matrix side-by-side per strike)
  */
 async function getHistoricalExpiredOptions(options = {}) {
     const {
         symbol,
+        timestamp,
         expiry,
         atm,
         optionType,
@@ -190,21 +242,29 @@ async function getHistoricalExpiredOptions(options = {}) {
         format = 'flat'
     } = options;
 
-    // Validate mandatory parameters (symbol, expiry, atm)
-    const missing = [];
-    if (!symbol || !String(symbol).trim()) missing.push('symbol');
-    if (!expiry || !String(expiry).trim()) missing.push('expiry');
-    if (!atm || !String(atm).trim()) missing.push('atm');
-
-    // Retrieve all expired expiry dates from public.expired_options
+    // Retrieve all expired expiry dates from public.expired_options for header metadata
     const allExpiryDates = await getExpiredExpiryDates();
     const sym = symbol ? String(symbol).toUpperCase().trim() : '';
+
+    // Validate mandatory parameters (symbol, timestamp)
+    const missing = [];
+    if (!symbol || !String(symbol).trim()) missing.push('symbol');
+    if (!timestamp || !String(timestamp).trim()) missing.push('timestamp');
 
     if (missing.length > 0) {
         return {
             success: false,
-            message: `Missing mandatory parameter(s): ${missing.join(', ')}. Parameters ('symbol', 'expiry', 'atm') are required.`,
+            message: `Missing mandatory parameter(s): ${missing.join(', ')}. Parameters ('symbol', 'timestamp') are required. (e.g. symbol=TMPV&timestamp=2026-04-01 09:15:00)`,
             missing_parameters: missing,
+            expiry_dates: allExpiryDates
+        };
+    }
+
+    const normalizedTs = normalizeTimestampInput(timestamp);
+    if (!normalizedTs) {
+        return {
+            success: false,
+            message: `Invalid timestamp format '${timestamp}'. Expected format: 'YYYY-MM-DD HH:mm:ss' (e.g. 2026-04-01 09:15:00).`,
             expiry_dates: allExpiryDates
         };
     }
@@ -229,21 +289,23 @@ async function getHistoricalExpiredOptions(options = {}) {
         }
     }
 
-    const { cutoffDateStr } = getIstCurrentDateAndCutoff();
-    const selectedExpiry = String(expiry).trim();
-
-    // Check if the requested expiry date is in the future (not expired yet)
-    if (selectedExpiry > cutoffDateStr) {
-        return {
-            success: false,
-            expiry_dates: allExpiryDates,
-            symbol: sym,
-            expiry: selectedExpiry,
-            message: `Expiry date '${selectedExpiry}' is a future/active contract. This API is strictly restricted to expired contracts. Available expired dates: ${allExpiryDates.slice(0, 10).join(', ')}...`
-        };
+    // Optional expiry filter (if provided)
+    const selectedExpiry = expiry && String(expiry).trim() ? String(expiry).trim() : null;
+    if (selectedExpiry) {
+        const { cutoffDateStr } = getIstCurrentDateAndCutoff();
+        if (selectedExpiry > cutoffDateStr) {
+            return {
+                success: false,
+                expiry_dates: allExpiryDates,
+                symbol: sym,
+                expiry: selectedExpiry,
+                message: `Expiry date '${selectedExpiry}' is a future/active contract. This API is strictly restricted to expired contracts. Available expired dates: ${allExpiryDates.slice(0, 10).join(', ')}...`
+            };
+        }
     }
 
-    const requestedAtm = normalizeAtmInput(atm);
+    // Optional atm filter (if provided)
+    const requestedAtm = atm && String(atm).trim() ? normalizeAtmInput(atm) : null;
 
     // Parse pagination parameters (Default limit: 15, Default page: 1)
     const isAllLimit = String(limit).toLowerCase() === 'all' || limit === -1;
@@ -256,31 +318,46 @@ async function getHistoricalExpiredOptions(options = {}) {
     const safePage = (isNaN(parsedPage) || parsedPage <= 0) ? 1 : parsedPage;
     const orderDirection = String(sortOrder).toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
 
-    // Base WHERE conditions
-    const whereConditions = [
-        'symbol = :sym',
-        'expiry = :selectedExpiry'
-    ];
-    const replacements = { sym, selectedExpiry };
+    // Step 1: Fast seek for immediate prior snapshot timestamp to compute oi_change & oi_percent_change
+    let prevTimestamp = null;
+    try {
+        const [prevRows] = await sequelize.query(`
+            SELECT timestamp 
+            FROM public.expired_options 
+            WHERE symbol = :sym AND timestamp < :normalizedTs
+            ORDER BY timestamp DESC 
+            LIMIT 1;
+        `, { replacements: { sym, normalizedTs } });
 
-    if (optTypeValues.length > 0) {
-        whereConditions.push('option_type IN (:optTypeValues)');
-        replacements.optTypeValues = optTypeValues;
+        if (prevRows && prevRows.length > 0) {
+            prevTimestamp = prevRows[0].timestamp;
+        }
+    } catch (e) {
+        console.warn("[OptionChainHistoricalService] Warning during prior timestamp lookup:", e.message);
+    }
+
+    const timestampsToFetch = prevTimestamp ? [normalizedTs, prevTimestamp] : [normalizedTs];
+
+    // Base WHERE conditions for the CTE (partitioned across target and prior snapshot)
+    const cteWhereConditions = [
+        'symbol = :sym',
+        'timestamp IN (:timestampsToFetch)'
+    ];
+    const replacements = { sym, normalizedTs, timestampsToFetch };
+
+    if (selectedExpiry) {
+        cteWhereConditions.push('expiry = :selectedExpiry');
+        replacements.selectedExpiry = selectedExpiry;
     }
 
     if (requestedAtm && requestedAtm !== 'ALL') {
-        whereConditions.push('strike_atm = :requestedAtm');
+        cteWhereConditions.push('strike_atm = :requestedAtm');
         replacements.requestedAtm = requestedAtm;
     }
 
-    if (fromDate) {
-        whereConditions.push('timestamp >= :fromDate');
-        replacements.fromDate = fromDate;
-    }
-
-    if (toDate) {
-        whereConditions.push('timestamp <= :toDate');
-        replacements.toDate = toDate;
+    if (optTypeValues.length > 0) {
+        cteWhereConditions.push('option_type IN (:optTypeValues)');
+        replacements.optTypeValues = optTypeValues;
     }
 
     const offset = safeLimit ? (safePage - 1) * safeLimit : 0;
@@ -291,7 +368,7 @@ async function getHistoricalExpiredOptions(options = {}) {
 
     const paginationSql = safeLimit ? 'LIMIT :limit OFFSET :offset' : '';
 
-    // Order strictly: timestamp, strike, and CALL (1) then PUT (2) to guarantee interleaved CALL, PUT
+    // Step 2: Query CTE with LAG() over contract partitions to dynamically calculate oi_change and oi_percent_change
     const [rows] = await sequelize.query(`
         WITH base AS (
             SELECT 
@@ -303,7 +380,7 @@ async function getHistoricalExpiredOptions(options = {}) {
                     ORDER BY timestamp ASC
                 ) AS prev_oi
             FROM public.expired_options 
-            WHERE ${whereConditions.join(' AND ')}
+            WHERE ${cteWhereConditions.join(' AND ')}
         )
         SELECT count(*) OVER() as full_count,
                timestamp, symbol, expiry, strike, option_type, 
@@ -316,7 +393,8 @@ async function getHistoricalExpiredOptions(options = {}) {
                volume, iv, strike_atm, 
                exchange, security_id, created_at, updated_at
         FROM base
-        ORDER BY timestamp ${orderDirection}, strike ASC, CASE WHEN option_type = 'CALL' THEN 1 ELSE 2 END ASC
+        WHERE timestamp = :normalizedTs
+        ORDER BY strike ${orderDirection}, CASE WHEN option_type = 'CALL' THEN 1 ELSE 2 END ASC
         ${paginationSql};
     `, { replacements });
 
@@ -324,11 +402,13 @@ async function getHistoricalExpiredOptions(options = {}) {
     if (rows && rows.length > 0) {
         totalRecords = parseInt(rows[0].full_count, 10);
     } else if (offset > 0) {
-        // Safe check if requested page was beyond the total pages
         const [countCheck] = await sequelize.query(`
             SELECT count(*) as total 
             FROM public.expired_options 
-            WHERE ${whereConditions.join(' AND ')};
+            WHERE symbol = :sym AND timestamp = :normalizedTs
+            ${selectedExpiry ? 'AND expiry = :selectedExpiry' : ''}
+            ${requestedAtm && requestedAtm !== 'ALL' ? 'AND strike_atm = :requestedAtm' : ''}
+            ${optTypeValues.length > 0 ? 'AND option_type IN (:optTypeValues)' : ''};
         `, { replacements });
         totalRecords = countCheck && countCheck.length > 0 ? parseInt(countCheck[0].total, 10) : 0;
     }
@@ -348,31 +428,31 @@ async function getHistoricalExpiredOptions(options = {}) {
         prev_page: hasPrevPage ? safePage - 1 : null
     };
 
-    // If no records exist for this contract, return "NA" as required
+    // If no records exist for this symbol at this timestamp, return "NA" as required
     if (totalRecords === 0) {
         return {
             success: true,
             expiry_dates: allExpiryDates,
             symbol: sym,
-            expiry: selectedExpiry,
-            atm: requestedAtm || atm,
+            timestamp: normalizedTs,
+            ...(selectedExpiry ? { expiry: selectedExpiry } : {}),
+            ...(requestedAtm ? { atm: requestedAtm } : {}),
             option_type: effectiveOptType,
             total_records: 0,
             pagination: paginationMeta,
             data: 'NA',
-            message: `No historical option chain data found for symbol '${sym}' on expiry '${selectedExpiry}'`
+            message: `No historical option chain data found for symbol '${sym}' at timestamp '${normalizedTs}'`
         };
     }
 
     let finalData;
     if (String(format).toLowerCase() === 'paired') {
-        // Group into paired call/put objects per timestamp snapshot
+        // Group into paired call/put objects per strike snapshot
         const pairedMap = new Map();
         for (const row of rows) {
-            const tsStr = row.timestamp instanceof Date ? row.timestamp.toISOString() : String(row.timestamp);
-            const tsKey = `${tsStr}_${row.strike}`;
-            if (!pairedMap.has(tsKey)) {
-                pairedMap.set(tsKey, {
+            const strikeKey = `${row.strike}_${row.expiry}`;
+            if (!pairedMap.has(strikeKey)) {
+                pairedMap.set(strikeKey, {
                     timestamp: formatCustomDateString(row.timestamp),
                     symbol: sanitizeValue(row.symbol),
                     expiry: sanitizeValue(row.expiry),
@@ -383,7 +463,7 @@ async function getHistoricalExpiredOptions(options = {}) {
                     put: null
                 });
             }
-            const item = pairedMap.get(tsKey);
+            const item = pairedMap.get(strikeKey);
             const sideData = {
                 option_type: sanitizeValue(row.option_type),
                 open: sanitizeValue(row.open),
@@ -435,8 +515,9 @@ async function getHistoricalExpiredOptions(options = {}) {
         success: true,
         expiry_dates: allExpiryDates,
         symbol: sym,
-        expiry: selectedExpiry,
-        atm: requestedAtm || atm,
+        timestamp: normalizedTs,
+        ...(selectedExpiry ? { expiry: selectedExpiry } : {}),
+        ...(requestedAtm ? { atm: requestedAtm } : {}),
         option_type: effectiveOptType,
         total_records: totalRecords,
         pagination: paginationMeta,
@@ -448,6 +529,7 @@ module.exports = {
     getAllExpiryDates,
     getExpiredExpiryDates,
     getHistoricalExpiredOptions,
+    normalizeTimestampInput,
     normalizeAtmInput,
     getIstCurrentDateAndCutoff,
     sanitizeValue

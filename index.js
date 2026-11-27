@@ -47,6 +47,7 @@ const { startPostMarketCandleRepair } = require("./services/postMarketCandleRepa
 const { fetchAndSaveNseHolidays } = require("./scripts/sync_nse_holidays");
 const { loadDynamicHolidays } = require("./services/marketCalendar");
 const publicRoutes = require("./routes/publicRoutes");
+const userConfigRoutes = require("./routes/userConfigRoutes");
 const { startLandingSchedulers } = require("./services/landingSyncService");
 const { initIndicesSocket } = require("./services/indicesSocketService");
 const { startIndices5mSchedulers } = require("./services/postMarketIndicesSyncService");
@@ -141,6 +142,7 @@ app.use("/api/trades", tradeRoutes);
 app.use("/api/strategy", strategyRoutes);
 app.use("/api", predictionRouter);
 app.use("/api/public", publicRoutes);
+app.use("/api/user-config", userConfigRoutes);
 
 // Direct root indicators endpoint with pagination (50 items per page by default)
 app.post("/getIndicators", stockController.getIndicators);
