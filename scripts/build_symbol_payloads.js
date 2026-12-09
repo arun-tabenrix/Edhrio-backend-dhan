@@ -4,6 +4,41 @@ const { generate_payload } = require("../services/prediction_engine/calculate_pa
 
 const { manualMap } = require("../constants/stockSymbols");
 
+// Select the latest 09:15 candle separately, plus the latest 5 candles.
+function buildSixCandlePayload(processed = []) {
+    if (!Array.isArray(processed) || processed.length === 0) {
+        throw new Error("Cannot build payload: no processed candles available");
+    }
+
+    const sorted = [...processed].sort((a, b) =>
+        String(a.datetime).localeCompare(String(b.datetime))
+    );
+
+    const latestFive = sorted.slice(-5);
+
+    const latest915 = [...sorted].reverse().find(row => {
+        const match = String(row?.datetime || "").match(
+            /[T\s](\d{2}):(\d{2})(?::\d{2})?/
+        );
+
+        return match && match[1] === "09" && match[2] === "15";
+    });
+
+    if (!latest915) {
+        throw new Error("Cannot build payload: no historical 09:15 candle found");
+    }
+
+    const combinedByDatetime = new Map();
+
+    for (const row of [...latestFive, latest915]) {
+        combinedByDatetime.set(String(row.datetime), row);
+    }
+
+    return [...combinedByDatetime.values()].sort((a, b) =>
+        String(a.datetime).localeCompare(String(b.datetime))
+    );
+}
+
 async function main() {
     await db.initDB();
     const pool = db.getDB();
@@ -43,7 +78,9 @@ async function main() {
             }));
 
             const processed = await generate_payload(rawData);
-            const targetPayload = processed.slice(-300);
+
+            // Keep the latest 5 candles + the latest available 09:15 candle.
+            const targetPayload = buildSixCandlePayload(processed);
 
             const payloadJson = JSON.stringify({ historic_data: targetPayload });
 

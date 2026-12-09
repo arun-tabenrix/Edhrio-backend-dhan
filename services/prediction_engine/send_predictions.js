@@ -2107,7 +2107,7 @@ async function processSymbol(symbol, historicData, latestTickResult, metrics, sh
       throw new Error("symbol_payloads historic_data is empty");
     }
 
-    const clippedHistoricData = historicData.length > 300 ? historicData.slice(-300) : historicData;
+    const clippedHistoricData = historicData.length > 72 ? historicData.slice(-73) : historicData;
 
     if (!latestTickResult?.success) {
       throw new Error(`Missing DB ${getTargetCandleLabel()} candle for ${symbol}; prediction not sent.`);
@@ -2191,7 +2191,6 @@ async function processSymbol(symbol, historicData, latestTickResult, metrics, sh
       signal: data.signal ?? null,
       trend: data.trend || null,
       status: data.status || null,
-      strategy_version: data.strategy_version || null,
       entry_price: data.entry_price != null ? parseFloat(data.entry_price) : null,
       rsi: data.rsi != null ? parseFloat(data.rsi) : null,
       candle_open: tickObj.open != null ? parseFloat(tickObj.open) : null,
@@ -2219,7 +2218,6 @@ async function processSymbol(symbol, historicData, latestTickResult, metrics, sh
         signal: data.signal,
         trend: data.trend || null,
         status: data.status || null,
-        strategy_version: data.strategy_version || null,
         entry_price: data.entry_price != null ? parseFloat(data.entry_price) : null,
         rsi: data.rsi != null ? parseFloat(data.rsi) : null,
         timestamp: emittedAt,
@@ -2239,7 +2237,6 @@ async function processSymbol(symbol, historicData, latestTickResult, metrics, sh
           signal: data.signal,
           trend: data.trend || null,
           status: data.status || null,
-          strategy_version: data.strategy_version || null,
           entry_price: data.entry_price != null ? parseFloat(data.entry_price) : null,
           rsi: data.rsi != null ? parseFloat(data.rsi) : null,
           candle_open: tickObj.open != null ? parseFloat(tickObj.open) : null,

@@ -18,6 +18,32 @@ function getTimePart(datetime) {
     return String(datetime || '').split(' ')[1] || null;
 }
 
+function buildSixCandlePayload(processed = []) {
+    if (!Array.isArray(processed) || processed.length === 0) {
+        throw new Error("Cannot build payload: no processed candles available");
+    }
+    const sorted = [...processed].sort((a, b) =>
+        String(a.datetime).localeCompare(String(b.datetime))
+    );
+    const latestFive = sorted.slice(-5);
+    const latest915 = [...sorted].reverse().find(row => {
+        const match = String(row?.datetime || "").match(
+            /[T\s](\d{2}):(\d{2})(?::\d{2})?/
+        );
+        return match && match[1] === "09" && match[2] === "15";
+    });
+    if (!latest915) {
+        throw new Error("Cannot build payload: no historical 09:15 candle found");
+    }
+    const combinedByDatetime = new Map();
+    for (const row of [...latestFive, latest915]) {
+        combinedByDatetime.set(String(row.datetime), row);
+    }
+    return [...combinedByDatetime.values()].sort((a, b) =>
+        String(a.datetime).localeCompare(String(b.datetime))
+    );
+}
+
 function getLastStartTimeForSession(session) {
     return session ? session.closeMinutes - PREDICTION_INTERVAL_MINUTES : null;
 }
@@ -64,15 +90,48 @@ function getPayloadBoundary(payload = []) {
 }
 
 function validateTargetPayload(symbol, targetPayload, targetDateStr) {
-    if (targetPayload.length !== 300) {
-        throw new Error(`Payload validation failed for ${symbol}: expected 300 candles, got ${targetPayload.length}`);
+
+    // We expect 5 recent candles + possibly 1 separate 09:15 candle.
+    if (targetPayload.length < 5 || targetPayload.length > 6) {
+        throw new Error(
+            `Payload validation failed for ${symbol}: expected 5 or 6 unique candles, got ${targetPayload.length}`
+        );
     }
 
     const { firstDateTime, lastDateTime } = getPayloadBoundary(targetPayload);
 
+    // Confirm that the special 09:15 candle is present.
+    const latest915 = targetPayload.find(row => {
+        const match = String(row?.datetime || '').match(
+            /[T\s](\d{2}):(\d{2})(?::\d{2})?/
+        );
+
+        return match && match[1] === '09' && match[2] === '15';
+    });
+
+    if (!latest915) {
+        throw new Error(
+            `Payload validation failed for ${symbol}: latest 09:15 candle is missing`
+        );
+    }
+
+    // Body915_Avg must have been calculated from full historical data.
+    if (
+        latest915.Body915_Avg == null ||
+        latest915.Body915_Avg === "NaN"
+    ) {
+        throw new Error(
+            `Payload validation failed for ${symbol}: Body915_Avg is missing on ${latest915.datetime}`
+        );
+    }
+
+    // Confirm that the latest candle is still the expected final candle.
     const lastSession = getNseSessionForDate(targetDateStr);
-    const lastStartMinutes = lastSession.closeMinutes - PREDICTION_INTERVAL_MINUTES;
-    const lastExpected = `${targetDateStr} ${minutesToHHMM(lastStartMinutes)}:00`;
+    const lastStartMinutes =
+        lastSession.closeMinutes - PREDICTION_INTERVAL_MINUTES;
+
+    const lastExpected =
+        `${targetDateStr} ${minutesToHHMM(lastStartMinutes)}:00`;
 
     if (lastDateTime !== lastExpected) {
         throw new Error(
@@ -80,27 +139,41 @@ function validateTargetPayload(symbol, targetPayload, targetDateStr) {
         );
     }
 
-    // Contiguity: within the same trading day every consecutive candle must be exactly 5 minutes apart.
-    // Cross-day boundaries (last candle of one session -> first candle of next session) are allowed.
-    for (let i = 1; i < targetPayload.length; i++) {
-        const prev = new Date(targetPayload[i - 1].datetime);
-        const cur = new Date(targetPayload[i].datetime);
+    // Check 5-minute continuity only among the latest 5 candles.
+    // Do NOT check the separate 09:15 candle against this window:
+    // it may be from an earlier trading day.
+    const recentFive = targetPayload.slice(-5);
+
+    for (let i = 1; i < recentFive.length; i++) {
+
+        const prev = new Date(recentFive[i - 1].datetime);
+        const cur = new Date(recentFive[i].datetime);
+
         if (isNaN(prev.getTime()) || isNaN(cur.getTime())) {
-            throw new Error(`Payload validation failed for ${symbol}: invalid datetime at index ${i}`);
+            throw new Error(
+                `Payload validation failed for ${symbol}: invalid datetime at index ${i}`
+            );
         }
-        const prevDate = String(targetPayload[i - 1].datetime).slice(0, 10);
-        const curDate = String(targetPayload[i].datetime).slice(0, 10);
+
+        const prevDate = String(recentFive[i - 1].datetime).slice(0, 10);
+        const curDate = String(recentFive[i].datetime).slice(0, 10);
+
         if (prevDate === curDate) {
-            const diffMinutes = (cur.getTime() - prev.getTime()) / 60000;
+
+            const diffMinutes =
+                (cur.getTime() - prev.getTime()) / 60000;
+
             if (diffMinutes !== PREDICTION_INTERVAL_MINUTES) {
                 throw new Error(
-                    `Payload validation failed for ${symbol}: gap between ${targetPayload[i - 1].datetime} and ${targetPayload[i].datetime} is ${diffMinutes}min, expected ${PREDICTION_INTERVAL_MINUTES}min`
+                    `Payload validation failed for ${symbol}: gap between ${recentFive[i - 1].datetime} and ${recentFive[i].datetime} is ${diffMinutes}min, expected ${PREDICTION_INTERVAL_MINUTES}min`
                 );
             }
         }
     }
 
-    console.log(`[Payload] ${symbol}: window=${firstDateTime} -> ${lastDateTime}`);
+    console.log(
+        `[Payload] ${symbol}: total=${targetPayload.length}, latest915=${latest915.datetime}, recent5=${recentFive[0].datetime} -> ${lastDateTime}; overall=${firstDateTime} -> ${lastDateTime}`
+    );
 }
 
 function emptyFolder(folderPath) {
@@ -251,11 +324,12 @@ async function processSymbol(symbol, targetDateStr) {
         // Deep scan and calculation using existing calculate_parameters.js
         const processed = await generate_payload(rawData);
 
-        const targetPayload = processed.slice(-300);
+        // Select the latest 5 candles + the latest available 09:15 candle.
+        const targetPayload = buildSixCandlePayload(processed);
         validateTargetPayload(symbol, targetPayload, targetDateStr);
         const boundary = getPayloadBoundary(targetPayload);
 
-        // Save strictly 300 rows as JSON to DB symbol_payloads
+        // Save the latest 5 rows as JSON to DB symbol_payloads
         const pool = db.getDB();
         await pool.query(`
           INSERT INTO symbol_payloads (symbol, historic_data, updated_at) 
@@ -316,7 +390,7 @@ async function performCalculations() {
     await updateHistoricalCandles(symbols, targetDateStr);
 
     // PHASE 2: Always generate payloads after fetching the full day's data
-    console.log(`\n[PHASE 2] Generating fresh 300-candle payloads for all ${symbols.length} symbols...`);
+    console.log(`\n[PHASE 2] Generating fresh 5-candle payloads for all ${symbols.length} symbols...`);
 
     const BATCH_SIZE = 5;
     for (let i = 0; i < symbols.length; i += BATCH_SIZE) {
