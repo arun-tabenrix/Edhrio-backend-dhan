@@ -53,9 +53,6 @@ const { initIndicesSocket } = require("./services/indicesSocketService");
 const { startIndices5mSchedulers } = require("./services/postMarketIndicesSyncService");
 
 const app = express();
-app.use(express.static('public'));
-app.use(express.json({ limit: "50mb" }));
-app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 const server = http.createServer(app);
 const helmet = require("helmet");
 
@@ -123,7 +120,14 @@ const corsOptions = {
   allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
 };
 
-app.use(express.json({ limit: "50mb" }));
+app.use(
+  express.json({
+    limit: "50mb",
+    verify: (req, _res, buf) => {
+      req.rawBody = buf;
+    },
+  })
+);
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
 app.use(cors(corsOptions));
 // Handle preflight requests
@@ -235,9 +239,10 @@ async function bootstrap() {
           await fetchTop200Stocks();
 
           console.log("[Startup] Synchronizing database in background...");
-          sequelize.sync().then(() => {
+          sequelize.sync().then(async () => {
             startupState.databaseReady = true;
             console.log("[Startup] Database synchronized.");
+            await alertService.loadAllFromUserConfigs();
           }).catch(err => console.error("[Startup] Database sync failed:", err.message));
 
           console.log("[Startup] Logging into DhanHQ in background...");

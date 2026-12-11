@@ -346,7 +346,7 @@ function getAggregatedLiveCandle({
         latestMarketData?.last_traded_price ||
         latestMarketData?.ltp ||
         latestMarketData?.close ||
-        minuteCandle?.close ||
+        store.liveCandles?.[tokenKey]?.close ||
         0
     );
 
@@ -656,13 +656,160 @@ function getRecentAggregatedLiveCandles({
     return candles;
 }
 
+function getIndicatorIntervalMs(interval) {
+    const intervalMinutesMap = {
+        ONE_MINUTE: 1,
+        THREE_MINUTE: 3,
+        FIVE_MINUTE: 5,
+        TEN_MINUTE: 10,
+        FIFTEEN_MINUTE: 15,
+        THIRTY_MINUTE: 30,
+        ONE_HOUR: 60,
+        ONE_DAY: 1440,
+    };
+    return (intervalMinutesMap[String(interval || "").toUpperCase()] || 1) * 60 * 1000;
+}
+
+function getCandleTimeMs(candle = {}) {
+    const rawTime = candle.timestamp ?? candle.time ?? candle.tickTime ?? candle.datetime;
+    if (rawTime === undefined || rawTime === null) return null;
+
+    const numeric = Number(rawTime);
+    if (Number.isFinite(numeric) && numeric > 0) {
+        return numeric > 10000000000 ? numeric : numeric * 1000;
+    }
+
+    const parsed = new Date(rawTime).getTime();
+    return Number.isFinite(parsed) ? parsed : null;
+}
+
+function isSaneLiveOhlcValue(value, ltp) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric) || numeric <= 0) return false;
+    if (!Number.isFinite(ltp) || ltp <= 0) return true;
+    return numeric >= ltp * 0.2 && numeric <= ltp * 5;
+}
+
+function mergeCurrentTickIntoIndicatorCandles(candles = [], tick = {}, sub = {}) {
+    if (!Array.isArray(candles) || candles.length === 0) return candles;
+
+    const intervalMs = getIndicatorIntervalMs(sub.interval);
+    const tickMs = parseExchangeTimeToMs(
+        tick.exchange_timestamp ||
+        tick.exchangeTimestamp ||
+        tick.tickTime ||
+        tick.last_update_time ||
+        Date.now()
+    );
+    const bucketStartMs = Math.floor(tickMs / intervalMs) * intervalMs;
+    const tokenKey = String(sub.token || tick.token || "").replace(/\"/g, "").trim();
+    const symbolKey = String(sub.symbol || tick.symbol || "").toUpperCase();
+    const exchangeKey = String(sub.exchange || tick.exchange || "NSE").toUpperCase();
+    const latestMarketData =
+        store.latestMarketData?.[`${symbolKey}:${exchangeKey}`] ||
+        store.latestMarketData?.[symbolKey] ||
+        null;
+    const aggregatedLive = tokenKey
+        ? getAggregatedLiveCandle({
+            token: tokenKey,
+            symbol: symbolKey,
+            exchange: exchangeKey,
+            interval: sub.interval,
+            latestMarketData,
+        })
+        : null;
+    const live = aggregatedLive || (tokenKey ? store.liveCandles[tokenKey] : null);
+
+    const ltp = getPositiveFiniteNumber(
+        tick.last_traded_price,
+        tick.ltp,
+        tick.close,
+        latestMarketData?.last_traded_price,
+        latestMarketData?.ltp,
+        live?.close
+    );
+    if (!Number.isFinite(ltp) || ltp <= 0) return candles;
+
+    const output = candles.map((candle) => ({ ...candle }));
+    const lastIndex = output.length - 1;
+    const last = output[lastIndex];
+    const lastMs = getCandleTimeMs(last) || 0;
+    const lastBucketMs = Math.floor(lastMs / intervalMs) * intervalMs;
+
+    const liveOpen = Number(live?.open);
+    const liveHigh = Number(live?.high);
+    const liveLow = Number(live?.low);
+    const liveVolume = Number(live?.volume);
+    const tickVolume = Number(
+        tick.volume ||
+        tick.tradeVolume ||
+        tick.trade_volume ||
+        tick.total_traded_quantity ||
+        tick.last_traded_quantity ||
+        tick.last_trade_quantity ||
+        0
+    );
+
+    const updateCandle = (target) => {
+        const previousOpen = Number(target.open);
+        const previousHigh = Number(target.high);
+        const previousLow = Number(target.low);
+        const previousVolume = Number(target.volume);
+
+        target.timestamp = new Date(bucketStartMs);
+        target.time = Math.floor(bucketStartMs / 1000);
+        target.open = isSaneLiveOhlcValue(liveOpen, ltp)
+            ? liveOpen
+            : (isSaneLiveOhlcValue(previousOpen, ltp) ? previousOpen : ltp);
+        target.high = Math.max(
+            isSaneLiveOhlcValue(previousHigh, ltp) ? previousHigh : ltp,
+            isSaneLiveOhlcValue(liveHigh, ltp) ? liveHigh : ltp,
+            ltp
+        );
+        target.low = Math.min(
+            isSaneLiveOhlcValue(previousLow, ltp) ? previousLow : ltp,
+            isSaneLiveOhlcValue(liveLow, ltp) ? liveLow : ltp,
+            ltp
+        );
+        target.close = ltp;
+        target.volume = Math.max(
+            Number.isFinite(previousVolume) ? previousVolume : 0,
+            Number.isFinite(liveVolume) ? liveVolume : 0,
+            Number.isFinite(tickVolume) ? tickVolume : 0
+        );
+        return target;
+    };
+
+    if (lastBucketMs === bucketStartMs) {
+        output[lastIndex] = updateCandle(last);
+    } else if (bucketStartMs > lastBucketMs) {
+        output.push(updateCandle({
+            symbol: sub.symbol,
+            token: sub.token,
+            exchange: sub.exchange,
+            interval: sub.interval,
+            open: isSaneLiveOhlcValue(liveOpen, ltp) ? liveOpen : getPositiveFiniteNumber(last.close, ltp),
+            high: isSaneLiveOhlcValue(liveHigh, ltp) ? Math.max(liveHigh, ltp) : ltp,
+            low: isSaneLiveOhlcValue(liveLow, ltp) ? Math.min(liveLow, ltp) : ltp,
+            close: ltp,
+            volume: 0,
+        }));
+    }
+
+    return output;
+}
+
 module.exports = {
     INTERVAL_MINUTES,
     cacheHistoricalCandles,
     getAggregatedLiveCandle,
     getCachedHistoricalCandle,
+    getCandleTimeMs,
+    getIndicatorIntervalMs,
     getLiveChartCandle,
     getRecentAggregatedLiveCandles,
+    isSaneLiveOhlcValue,
+    mergeCurrentTickIntoIndicatorCandles,
     parseExchangeTimeToMs,
     upsertLiveMinuteCandle,
 };

@@ -63,6 +63,7 @@ module.exports = {
     
     GOLD_UPDATE: "goldUpdate",
     ALERT_TRIGGERED: "ALERT_TRIGGERED",
+    ALERTS_REPLAY: "ALERTS_REPLAY",
     SYNC_STATUS: "syncStatus",
     OPTION_CHAIN_UPDATE: "optionChainUpdate",       // Real-time option chain data
     OPTION_CHAIN_ERROR: "optionChainError",

@@ -1,0 +1,520 @@
+{
+  "securityId": 11703,
+  "exchangeSegment": "NSE_EQ",
+  "capturedAt": "2026-12-02T11:56:40.304Z",
+  "totalBuyTiers": 85,
+  "totalSellTiers": 0,
+  "bids": [
+    {
+      "level": 1,
+      "price": 5261,
+      "quantity": 357,
+      "orders": 4
+    },
+    {
+      "level": 2,
+      "price": 5212,
+      "quantity": 9,
+      "orders": 1
+    },
+    {
+      "level": 3,
+      "price": 5135.5,
+      "quantity": 2,
+      "orders": 1
+    },
+    {
+      "level": 4,
+      "price": 5110,
+      "quantity": 30,
+      "orders": 2
+    },
+    {
+      "level": 5,
+      "price": 5101,
+      "quantity": 5,
+      "orders": 1
+    },
+    {
+      "level": 6,
+      "price": 5100,
+      "quantity": 75,
+      "orders": 6
+    },
+    {
+      "level": 7,
+      "price": 5098.5,
+      "quantity": 375,
+      "orders": 3
+    },
+    {
+      "level": 8,
+      "price": 5097.5,
+      "quantity": 250,
+      "orders": 1
+    },
+    {
+      "level": 9,
+      "price": 5095,
+      "quantity": 10,
+      "orders": 1
+    },
+    {
+      "level": 10,
+      "price": 5090,
+      "quantity": 30,
+      "orders": 5
+    },
+    {
+      "level": 11,
+      "price": 5089.5,
+      "quantity": 23,
+      "orders": 1
+    },
+    {
+      "level": 12,
+      "price": 5088,
+      "quantity": 2,
+      "orders": 1
+    },
+    {
+      "level": 13,
+      "price": 5087,
+      "quantity": 21,
+      "orders": 1
+    },
+    {
+      "level": 14,
+      "price": 5086.5,
+      "quantity": 10,
+      "orders": 1
+    },
+    {
+      "level": 15,
+      "price": 5086,
+      "quantity": 134,
+      "orders": 4
+    },
+    {
+      "level": 16,
+      "price": 5085.5,
+      "quantity": 433,
+      "orders": 3
+    },
+    {
+      "level": 17,
+      "price": 5085,
+      "quantity": 534,
+      "orders": 13
+    },
+    {
+      "level": 18,
+      "price": 5083.5,
+      "quantity": 2,
+      "orders": 1
+    },
+    {
+      "level": 19,
+      "price": 5083,
+      "quantity": 25,
+      "orders": 4
+    },
+    {
+      "level": 20,
+      "price": 5082,
+      "quantity": 38,
+      "orders": 3
+    },
+    {
+      "level": 21,
+      "price": 5081.5,
+      "quantity": 150,
+      "orders": 2
+    },
+    {
+      "level": 22,
+      "price": 5081,
+      "quantity": 61,
+      "orders": 3
+    },
+    {
+      "level": 23,
+      "price": 5080.5,
+      "quantity": 175,
+      "orders": 1
+    },
+    {
+      "level": 24,
+      "price": 5080,
+      "quantity": 703,
+      "orders": 17
+    },
+    {
+      "level": 25,
+      "price": 5077.5,
+      "quantity": 875,
+      "orders": 1
+    },
+    {
+      "level": 26,
+      "price": 5077,
+      "quantity": 628,
+      "orders": 2
+    },
+    {
+      "level": 27,
+      "price": 5076,
+      "quantity": 1,
+      "orders": 1
+    },
+    {
+      "level": 28,
+      "price": 5075,
+      "quantity": 11,
+      "orders": 6
+    },
+    {
+      "level": 29,
+      "price": 5073,
+      "quantity": 1,
+      "orders": 1
+    },
+    {
+      "level": 30,
+      "price": 5072.5,
+      "quantity": 1,
+      "orders": 1
+    },
+    {
+      "level": 31,
+      "price": 5072,
+      "quantity": 100,
+      "orders": 1
+    },
+    {
+      "level": 32,
+      "price": 5071.5,
+      "quantity": 501,
+      "orders": 2
+    },
+    {
+      "level": 33,
+      "price": 5071,
+      "quantity": 6,
+      "orders": 2
+    },
+    {
+      "level": 34,
+      "price": 5070,
+      "quantity": 171,
+      "orders": 7
+    },
+    {
+      "level": 35,
+      "price": 5068,
+      "quantity": 1,
+      "orders": 1
+    },
+    {
+      "level": 36,
+      "price": 5067.5,
+      "quantity": 375,
+      "orders": 1
+    },
+    {
+      "level": 37,
+      "price": 5067,
+      "quantity": 2,
+      "orders": 2
+    },
+    {
+      "level": 38,
+      "price": 5065.5,
+      "quantity": 125,
+      "orders": 1
+    },
+    {
+      "level": 39,
+      "price": 5064.5,
+      "quantity": 125,
+      "orders": 1
+    },
+    {
+      "level": 40,
+      "price": 5064,
+      "quantity": 2,
+      "orders": 1
+    },
+    {
+      "level": 41,
+      "price": 5063.5,
+      "quantity": 875,
+      "orders": 1
+    },
+    {
+      "level": 42,
+      "price": 5062.5,
+      "quantity": 2000,
+      "orders": 1
+    },
+    {
+      "level": 43,
+      "price": 5061,
+      "quantity": 10,
+      "orders": 1
+    },
+    {
+      "level": 44,
+      "price": 5060,
+      "quantity": 225,
+      "orders": 11
+    },
+    {
+      "level": 45,
+      "price": 5056.5,
+      "quantity": 5,
+      "orders": 1
+    },
+    {
+      "level": 46,
+      "price": 5055.5,
+      "quantity": 1,
+      "orders": 1
+    },
+    {
+      "level": 47,
+      "price": 5055,
+      "quantity": 765,
+      "orders": 2
+    },
+    {
+      "level": 48,
+      "price": 5052,
+      "quantity": 2,
+      "orders": 1
+    },
+    {
+      "level": 49,
+      "price": 5051,
+      "quantity": 19,
+      "orders": 5
+    },
+    {
+      "level": 50,
+      "price": 5050,
+      "quantity": 61,
+      "orders": 17
+    },
+    {
+      "level": 51,
+      "price": 5049,
+      "quantity": 1,
+      "orders": 1
+    },
+    {
+      "level": 52,
+      "price": 5046.5,
+      "quantity": 375,
+      "orders": 1
+    },
+    {
+      "level": 53,
+      "price": 5045,
+      "quantity": 6,
+      "orders": 1
+    },
+    {
+      "level": 54,
+      "price": 5041,
+      "quantity": 20,
+      "orders": 1
+    },
+    {
+      "level": 55,
+      "price": 5040,
+      "quantity": 6,
+      "orders": 3
+    },
+    {
+      "level": 56,
+      "price": 5037,
+      "quantity": 40,
+      "orders": 2
+    },
+    {
+      "level": 57,
+      "price": 5036,
+      "quantity": 125,
+      "orders": 1
+    },
+    {
+      "level": 58,
+      "price": 5035,
+      "quantity": 5,
+      "orders": 1
+    },
+    {
+      "level": 59,
+      "price": 5033,
+      "quantity": 1,
+      "orders": 1
+    },
+    {
+      "level": 60,
+      "price": 5032,
+      "quantity": 15,
+      "orders": 3
+    },
+    {
+      "level": 61,
+      "price": 5031,
+      "quantity": 15,
+      "orders": 3
+    },
+    {
+      "level": 62,
+      "price": 5030,
+      "quantity": 6,
+      "orders": 2
+    },
+    {
+      "level": 63,
+      "price": 5025,
+      "quantity": 13,
+      "orders": 4
+    },
+    {
+      "level": 64,
+      "price": 5021,
+      "quantity": 1,
+      "orders": 1
+    },
+    {
+      "level": 65,
+      "price": 5020,
+      "quantity": 27,
+      "orders": 3
+    },
+    {
+      "level": 66,
+      "price": 5011,
+      "quantity": 5,
+      "orders": 1
+    },
+    {
+      "level": 67,
+      "price": 5010.5,
+      "quantity": 125,
+      "orders": 1
+    },
+    {
+      "level": 68,
+      "price": 5010,
+      "quantity": 14,
+      "orders": 4
+    },
+    {
+      "level": 69,
+      "price": 5009,
+      "quantity": 1,
+      "orders": 1
+    },
+    {
+      "level": 70,
+      "price": 5008,
+      "quantity": 12,
+      "orders": 1
+    },
+    {
+      "level": 71,
+      "price": 5006,
+      "quantity": 1,
+      "orders": 1
+    },
+    {
+      "level": 72,
+      "price": 5005,
+      "quantity": 30,
+      "orders": 2
+    },
+    {
+      "level": 73,
+      "price": 5003,
+      "quantity": 1,
+      "orders": 1
+    },
+    {
+      "level": 74,
+      "price": 5002,
+      "quantity": 3,
+      "orders": 2
+    },
+    {
+      "level": 75,
+      "price": 5001,
+      "quantity": 30,
+      "orders": 4
+    },
+    {
+      "level": 76,
+      "price": 5000,
+      "quantity": 55,
+      "orders": 18
+    },
+    {
+      "level": 77,
+      "price": 4999,
+      "quantity": 1,
+      "orders": 1
+    },
+    {
+      "level": 78,
+      "price": 4995,
+      "quantity": 10,
+      "orders": 1
+    },
+    {
+      "level": 79,
+      "price": 4990,
+      "quantity": 1,
+      "orders": 1
+    },
+    {
+      "level": 80,
+      "price": 4985,
+      "quantity": 125,
+      "orders": 1
+    },
+    {
+      "level": 81,
+      "price": 4981.5,
+      "quantity": 20,
+      "orders": 1
+    },
+    {
+      "level": 82,
+      "price": 4980,
+      "quantity": 10,
+      "orders": 1
+    },
+    {
+      "level": 83,
+      "price": 4973,
+      "quantity": 50,
+      "orders": 1
+    },
+    {
+      "level": 84,
+      "price": 4969.5,
+      "quantity": 125,
+      "orders": 1
+    },
+    {
+      "level": 85,
+      "price": 0,
+      "quantity": 2482,
+      "orders": 28
+    }
+  ],
+  "asks": []
+}

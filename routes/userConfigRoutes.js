@@ -2,14 +2,17 @@
 
 const express = require('express');
 const router = express.Router();
+const authMiddleware = require('../middleware/authMiddleware');
 const {
   getUserConfig,
   patchUserConfig,
 } = require('../controllers/userConfigController');
 
-// NOTE: Temporarily using :user_id in route params instead of authMiddleware
-// for development/Postman testing. Re-enable authMiddleware before production.
-router.get('/:user_id', getUserConfig);
-router.patch('/:user_id', patchUserConfig);
+router.use(authMiddleware);
+
+router.get('/', authMiddleware.requireSelf, getUserConfig);
+router.patch('/', authMiddleware.requireSelf, patchUserConfig);
+router.get('/:user_id', authMiddleware.requireSelf, getUserConfig);
+router.patch('/:user_id', authMiddleware.requireSelf, patchUserConfig);
 
 module.exports = router;

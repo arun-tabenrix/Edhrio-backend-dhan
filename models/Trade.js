@@ -8,6 +8,10 @@ module.exports = (sequelize, DataTypes) => {
     }
   }
   Trade.init({
+    userId: {
+      type: DataTypes.STRING(8),
+      allowNull: true,
+    },
     symbol: DataTypes.STRING,
     direction: DataTypes.STRING, // Long / Short
     entryTime: DataTypes.DATE,

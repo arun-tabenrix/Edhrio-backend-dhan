@@ -6,10 +6,12 @@ const { getCandlesWithCache, formatDate } = require('./dbService');
 const { startWebSocketConnection, manageWebSocket, isAnyMarketOpen } = require('./webSocketService');
 const { startPostMarketCandleRepair } = require('./postMarketCandleRepairService');
 const { startDailyIntradayOptionsScheduler } = require('../scripts/daily_intraday_options_ingestor');
+const { startDailyDepth200Scheduler } = require('../scripts/daily_depth_200_ingestor');
 
 function startSchedulers() {
     startPostMarketCandleRepair();
     startDailyIntradayOptionsScheduler();
+    startDailyDepth200Scheduler();
 
     // 1. Save Aggregated Candles to DB every 60 seconds (Disabled per user request - 1m candles inserted via script only)
     /*

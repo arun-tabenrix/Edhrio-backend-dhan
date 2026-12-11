@@ -25,6 +25,7 @@ const createTrade = async (req, res) => {
     }
 
     const trade = await Trade.create({
+      userId: req.user?.id ? String(req.user.id) : null,
       symbol,
       direction,
       entryTime: entryTime ? new Date(entryTime) : new Date(),
@@ -50,7 +51,12 @@ const updateTrade = async (req, res) => {
     const { id } = req.params;
     const updates = req.body;
 
-    const trade = await Trade.findByPk(id);
+    const where = { id };
+    if (req.user?.id) {
+      where.userId = String(req.user.id);
+    }
+
+    const trade = await Trade.findOne({ where });
     if (!trade) {
       return res.status(404).json({ success: false, message: 'Trade not found' });
     }
@@ -88,7 +94,8 @@ const updateTrade = async (req, res) => {
 // GET all trades
 const getTrades = async (req, res) => {
   try {
-    const trades = await Trade.findAll({ order: [['entryTime', 'DESC']] });
+    const where = req.user?.id ? { userId: String(req.user.id) } : {};
+    const trades = await Trade.findAll({ where, order: [['entryTime', 'DESC']] });
     res.status(200).json({ success: true, data: trades });
   } catch (error) {
     console.error('Error fetching trades:', error);

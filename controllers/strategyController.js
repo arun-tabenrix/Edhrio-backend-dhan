@@ -294,7 +294,7 @@ module.exports.forwardToPredict = forwardToPredict;
 const createUserStrategy = async (req, res) => {
     try {
         const { userId, strategyName, strategyType, language, code, isActive, isDeployed } = req.body;
-        const finalUserId = userId || (req.user && req.user.id);
+        const finalUserId = (req.user && req.user.id) || userId;
 
         if (!finalUserId) {
             return res.status(400).json({ success: false, message: 'userId is required' });
@@ -348,7 +348,7 @@ const createUserStrategy = async (req, res) => {
 const getUserStrategies = async (req, res) => {
     try {
         const { userId: queryUserId, id, strategyId, strategyType, limit, offset } = req.query;
-        const finalUserId = queryUserId || (req.user && req.user.id);
+        const finalUserId = (req.user && req.user.id) || queryUserId;
         const targetStrategyId = id || strategyId || req.params.id;
 
         // 1. Fetch particular strategy for the user
@@ -424,7 +424,7 @@ const getUserStrategyById = async (req, res) => {
     try {
         const { id } = req.params;
         const { userId: queryUserId } = req.query;
-        const finalUserId = queryUserId || (req.user && req.user.id);
+        const finalUserId = (req.user && req.user.id) || queryUserId;
 
         const where = { id };
         if (finalUserId) {
@@ -460,7 +460,7 @@ const getUserStrategyById = async (req, res) => {
 const updateUserStrategy = async (req, res) => {
     try {
         const targetId = req.params.id || req.body.id || req.query.id;
-        const finalUserId = req.body.userId || req.query.userId || (req.user && req.user.id);
+        const finalUserId = (req.user && req.user.id) || req.body.userId || req.query.userId;
 
         if (!targetId) {
             return res.status(400).json({ success: false, message: 'Strategy id is required' });
@@ -502,7 +502,7 @@ const updateUserStrategy = async (req, res) => {
 const deleteUserStrategy = async (req, res) => {
     try {
         const targetId = req.params.id || req.query.id || req.body.id;
-        const finalUserId = req.query.userId || req.body.userId || (req.user && req.user.id);
+        const finalUserId = (req.user && req.user.id) || req.query.userId || req.body.userId;
 
         if (!targetId) {
             return res.status(400).json({ success: false, message: 'Strategy id is required' });

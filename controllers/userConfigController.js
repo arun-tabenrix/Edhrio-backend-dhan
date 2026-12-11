@@ -1,11 +1,15 @@
 'use strict';
 
 const { User, UserConfig, sequelize } = require('../models');
+const alertService = require('../services/alertService');
 const {
   CONFIG_COLUMNS,
   createDefaultUserConfig,
-  parsePatchBody,
+  extractWatchlistSymbols,
   mergeColumnValue,
+  normalizeWatchlistPayload,
+  parsePatchBody,
+  validateAlerts,
 } = require('../utils/userConfigSchema');
 
 function formatConfigResponse(user, configRow, requestedFields = null) {
@@ -23,7 +27,13 @@ function formatConfigResponse(user, configRow, requestedFields = null) {
 
   const fields = requestedFields && requestedFields.length > 0 ? requestedFields : CONFIG_COLUMNS;
   for (const col of fields) {
-    payload[col] = configRow ? { ...defaults[col], ...(configRow[col] || {}) } : defaults[col];
+    if (col === 'watchlist') {
+      payload[col] = configRow
+        ? normalizeWatchlistPayload(configRow.watchlist, defaults.watchlist)
+        : defaults.watchlist;
+    } else {
+      payload[col] = configRow ? { ...defaults[col], ...(configRow[col] || {}) } : defaults[col];
+    }
   }
 
   if (configRow) {
@@ -61,7 +71,7 @@ async function findOrCreateLockedConfig(userId, transaction) {
 }
 
 function resolveUserId(req) {
-  const raw = req.params?.user_id;
+  const raw = req.user?.id || req.params?.user_id;
   if (typeof raw !== 'string') return '';
   return raw.trim();
 }
@@ -135,9 +145,49 @@ async function applyPatchUpdates(req, res, updates) {
 
     const config = await findOrCreateLockedConfig(userId, transaction);
 
+    const effectiveWatchlist = updates.watchlist
+      ? mergeColumnValue('watchlist', config.watchlist, updates.watchlist, replaceMode)
+      : normalizeWatchlistPayload(config.watchlist);
+    const effectiveIndicatorsConfig = updates.indicators_config
+      ? mergeColumnValue('indicators_config', config.indicators_config, updates.indicators_config, replaceMode)
+      : config.indicators_config;
+    const targetWatchlistId =
+      updates.alerts?.watchlist_id ||
+      updates.alerts?.watclist_id ||
+      config.alerts?.watchlist_id ||
+      effectiveWatchlist.watchlist_id;
+    const watchlistSymbols = extractWatchlistSymbols(effectiveWatchlist, targetWatchlistId);
+
+    if (updates.alerts) {
+      const hasIndicatorRules = Array.isArray(updates.alerts.alerts_indicator_config) &&
+        updates.alerts.alerts_indicator_config.length > 0;
+      const alertError = validateAlerts(updates.alerts, {
+        watchlistSymbols,
+        requireNonEmptyWatchlist: hasIndicatorRules,
+      });
+      if (alertError) {
+        return { validationError: alertError };
+      }
+    }
+
     for (const [col, incoming] of Object.entries(updates)) {
-      config.set(col, mergeColumnValue(col, config[col], incoming, replaceMode));
+      const mergedVal = mergeColumnValue(col, config[col], incoming, replaceMode, {
+        indicatorsConfig: effectiveIndicatorsConfig,
+        watchlistConfig: effectiveWatchlist,
+      });
+
+      config.set(col, mergedVal);
       config.changed(col, true);
+    }
+
+    // Keep alerts watchlist metadata synced when watchlist_id / watchlist_name updates
+    if (updates.watchlist && !updates.alerts && config.alerts && typeof config.alerts === 'object') {
+      config.set('alerts', {
+        ...config.alerts,
+        watchlist_id: effectiveWatchlist.watchlist_id,
+        watchlist_name: effectiveWatchlist.watchlist_name,
+      });
+      config.changed('alerts', true);
     }
 
     await config.save({ transaction });
@@ -146,6 +196,18 @@ async function applyPatchUpdates(req, res, updates) {
 
   if (result.notFound) {
     return res.status(404).json({ success: false, message: 'User not found.' });
+  }
+  if (result.validationError) {
+    return res.status(400).json({ success: false, message: result.validationError });
+  }
+
+  if (updates.alerts || updates.watchlist || updates.indicators_config) {
+    alertService.syncUserAlerts(
+      userId,
+      result.config.alerts,
+      result.config.watchlist,
+      result.config.indicators_config
+    );
   }
 
   return res.json({

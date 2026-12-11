@@ -16,15 +16,10 @@ module.exports = (sequelize, DataTypes) => {
   }
 
   UserConfig.init({
-    id: {
-      type: DataTypes.UUID,
-      defaultValue: DataTypes.UUIDV4,
-      primaryKey: true,
-      allowNull: false,
-    },
     userId: {
       type: DataTypes.STRING(8),
       field: 'user_id',
+      primaryKey: true,
       allowNull: false,
       unique: true,
     },
@@ -47,6 +42,11 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.JSONB,
       allowNull: false,
       defaultValue: () => createDefaultUserConfig().canvas_config,
+    },
+    alerts: {
+      type: DataTypes.JSONB,
+      allowNull: false,
+      defaultValue: () => createDefaultUserConfig().alerts,
     },
   }, {
     sequelize,

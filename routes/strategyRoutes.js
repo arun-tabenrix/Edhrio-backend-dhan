@@ -14,16 +14,18 @@ const {
     // deleteUserStrategy
 } = require('../controllers/strategyController');
 
+const authMiddleware = require('../middleware/authMiddleware');
+
 /**
  * User Strategies Endpoints (/api/strategy/user-strategies)
  */
-router.post('/user-strategies', createUserStrategy);
-router.get('/user-strategies', getUserStrategies);
-router.get('/user-strategies/:id', getUserStrategyById);
-router.put('/user-strategies/:id', updateUserStrategy);
-router.put('/user-strategies', updateUserStrategy);
-// router.delete('/user-strategies/:id', deleteUserStrategy);
-// router.delete('/user-strategies', deleteUserStrategy);
+router.post('/user-strategies', authMiddleware, authMiddleware.requireSelf, createUserStrategy);
+router.get('/user-strategies', authMiddleware, authMiddleware.requireSelf, getUserStrategies);
+router.get('/user-strategies/:id', authMiddleware, authMiddleware.requireSelf, getUserStrategyById);
+router.put('/user-strategies/:id', authMiddleware, authMiddleware.requireSelf, updateUserStrategy);
+router.put('/user-strategies', authMiddleware, authMiddleware.requireSelf, updateUserStrategy);
+// router.delete('/user-strategies/:id', authMiddleware, authMiddleware.requireSelf, deleteUserStrategy);
+// router.delete('/user-strategies', authMiddleware, authMiddleware.requireSelf, deleteUserStrategy);
 
 /**
  * GET /api/strategy/markers
@@ -35,8 +37,6 @@ router.get('/internal-sync', generateInternalBoslimCache);
 
 // POST /api/strategy/predict
 router.all('/predict', forwardToPredict);
-
-const authMiddleware = require('../middleware/authMiddleware');
 
 // GET /api/strategy/scanner-dashboard
 router.get('/scanner-dashboard', authMiddleware, getScannerDashboard);

@@ -1,8 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const tradeController = require('../controllers/tradeController');
+const authMiddleware = require('../middleware/authMiddleware');
 
-// GET all trades
+router.use(authMiddleware);
+
+// GET all trades for authenticated user
 // GET /api/trades
 router.get('/', tradeController.getTrades);
 

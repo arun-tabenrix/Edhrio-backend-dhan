@@ -31,7 +31,10 @@ module.exports = (sequelize, DataTypes) => {
       },
     },
     otp: DataTypes.INTEGER,
-    expiresAt: DataTypes.DATE,
+    refreshToken: {
+      type: DataTypes.STRING(128),
+      allowNull: true,
+    },
     verified: { type: DataTypes.BOOLEAN, defaultValue: false },
   }, {
     tableName: 'users',
